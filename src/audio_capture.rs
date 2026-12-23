@@ -285,7 +285,7 @@ mod win {
         // 0. Try the hardware's exact PKEY_AudioEngine_DeviceFormat first (required by Intel SST etc.).
         if let Ok(store) = dev.OpenPropertyStore(STGM_READ) {
             if let Ok(pv) = store.GetValue(&PKEY_AUDIOENGINE_DEVICEFORMAT) {
-                let raw = &*(pv.as_raw() as *const PropBlob);
+                let raw = &*(&pv as *const _ as *const PropBlob);
                 if raw.vt == 65 // VT_BLOB
                     && !raw.p_data.is_null()
                     && raw.cb_size as usize >= std::mem::size_of::<WAVEFORMATEX>()
