@@ -1,7 +1,7 @@
 //! Main process: ties hotkey, microphone, provider, injector and overlay together.
 
 use crate::animations::{Phase, Preset};
-use crate::audio_capture::{has_speech, set_mic_mute, AudioMuteGuard, Level, Notice, Recorder};
+use crate::audio_capture::{has_speech, AudioMuteGuard, Level, Notice, Recorder};
 use crate::hotkey_manager::{HotkeyEvent, HotkeyManager};
 use crate::overlay_ui::Overlay;
 use crate::settings_store::{Mode, Settings};
@@ -108,7 +108,7 @@ fn run_session(
     id: u64,
     mailbox: Mailbox,
 ) {
-    let mute_guard = AudioMuteGuard::enter(mute_output, auto_mute_mic, &device);
+    let mute_guard = AudioMuteGuard::enter(mute_output, auto_mute_mic);
     let notices = mailbox.clone();
     let Ok(recorder) = Recorder::start(device, level, move |n| notices.post(Event::Mic(id, n))) else {
         return mailbox.post(Event::Mic(id, Notice::Failed));
@@ -289,12 +289,7 @@ fn open_settings() {
 }
 
 fn quit(hwnd: HWND) {
-    with_app(|a| {
-        a.discard();
-        if a.settings.auto_mute_mic {
-            set_mic_mute(&a.settings.microphone, false);
-        }
-    });
+    with_app(|a| a.discard());
     unsafe {
         let _ = DestroyWindow(hwnd);
     }
@@ -314,18 +309,8 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESUL
             None => {}
         },
         WM_RELOAD => with_app(|a| {
-            let old_mute = a.settings.auto_mute_mic;
-            let old_mic = a.settings.microphone.clone();
             a.settings = Settings::load();
             a.hotkeys.set_hotkey(a.settings.hotkey);
-            if a.recording().is_none() {
-                if old_mute && (!a.settings.auto_mute_mic || old_mic != a.settings.microphone) {
-                    set_mic_mute(&old_mic, false);
-                }
-                if a.settings.auto_mute_mic {
-                    set_mic_mute(&a.settings.microphone, true);
-                }
-            }
         }),
         WM_PREVIEW => with_app(|a| {
             if a.session.is_none() {
@@ -391,9 +376,6 @@ pub fn run(autostart: bool) {
         let _ = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION);
 
         let settings = Settings::load();
-        if settings.auto_mute_mic {
-            set_mic_mute(&settings.microphone, true);
-        }
         let (tx, rx) = channel();
         let mailbox = Mailbox { tx, hwnd: hwnd.0 as usize };
         let (level, m, icon) = (Level::default(), mailbox.clone(), tray::app_icon());

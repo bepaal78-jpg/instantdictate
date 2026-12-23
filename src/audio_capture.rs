@@ -47,7 +47,7 @@ mod win {
     use std::sync::atomic::AtomicU8;
     use std::thread::JoinHandle;
     use std::time::Instant;
-    use windows::core::{Result, HSTRING};
+    use windows::core::{Interface, Result, HSTRING};
     use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
     use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
@@ -55,36 +55,17 @@ mod win {
     use windows::Win32::System::Com::*;
     use windows::Win32::System::Threading::{CreateEventW, SetEvent, WaitForSingleObject};
 
-    fn endpoint_volume(flow: EDataFlow, device_id: &str) -> Result<IAudioEndpointVolume> {
+    fn render_volume() -> Result<IAudioEndpointVolume> {
         unsafe {
             let e: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-            let dev = if !device_id.is_empty() && flow == eCapture {
-                e.GetDevice(&HSTRING::from(device_id))
-                    .or_else(|_| e.GetDefaultAudioEndpoint(eCapture, eConsole))?
-            } else {
-                let role = if flow == eRender { eMultimedia } else { eConsole };
-                e.GetDefaultAudioEndpoint(flow, role)?
-            };
+            let dev = e.GetDefaultAudioEndpoint(eRender, eMultimedia)?;
             dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None)
-        }
-    }
-
-    pub fn set_mic_mute(device_id: &str, muted: bool) {
-        unsafe {
-            let hr = CoInitializeEx(None, COINIT_MULTITHREADED);
-            if let Ok(vol) = endpoint_volume(eCapture, device_id) {
-                let _ = vol.SetMute(muted, std::ptr::null());
-            }
-            if hr.is_ok() {
-                CoUninitialize();
-            }
         }
     }
 
     fn set_render_mute(muted: bool) -> bool {
         unsafe {
-            let hr = CoInitializeEx(None, COINIT_MULTITHREADED);
-            let changed = endpoint_volume(eRender, "").ok().is_some_and(|vol| {
+            render_volume().ok().is_some_and(|vol| {
                 let was_muted = vol.GetMute().map(|b| b.as_bool()).unwrap_or(false);
                 if muted && !was_muted {
                     vol.SetMute(true, std::ptr::null()).is_ok()
@@ -94,41 +75,75 @@ mod win {
                 } else {
                     false
                 }
-            });
-            if hr.is_ok() {
-                CoUninitialize();
-            }
-            changed
+            })
         }
     }
 
-    /// RAII guard: mutes Windows speaker output and unmutes the mic while recording,
-    /// then restores both immediately when recording stops or is cancelled.
+    /// Mutes microphone capture sessions of all OTHER apps (Discord, Teams, Chrome, etc.)
+    /// while leaving Blitztext's own process unmuted.
+    fn mute_other_app_mics() -> Vec<ISimpleAudioVolume> {
+        let my_pid = std::process::id();
+        let mut muted = Vec::new();
+        unsafe {
+            let Ok(e) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) else {
+                return muted;
+            };
+            let Ok(list) = e.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE) else {
+                return muted;
+            };
+            let count = list.GetCount().unwrap_or(0);
+            for i in 0..count {
+                let Ok(dev) = list.Item(i) else { continue };
+                let Ok(mgr) = dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else { continue };
+                let Ok(sessions) = mgr.GetSessionEnumerator() else { continue };
+                let scount = sessions.GetCount().unwrap_or(0);
+                for j in 0..scount {
+                    let Ok(ctrl) = sessions.GetSession(j) else { continue };
+                    let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else { continue };
+                    let pid = ctrl2.GetProcessId().unwrap_or(0);
+                    if pid == 0 || pid == my_pid {
+                        continue;
+                    }
+                    let Ok(vol) = ctrl.cast::<ISimpleAudioVolume>() else { continue };
+                    let already = vol.GetMute().map(|b| b.as_bool()).unwrap_or(true);
+                    if !already && vol.SetMute(true, std::ptr::null()).is_ok() {
+                        muted.push(vol);
+                    }
+                }
+            }
+        }
+        muted
+    }
+
+    /// RAII guard: during recording only, mutes Windows speaker output and/or other apps'
+    /// microphone sessions, then restores everything immediately when recording ends or cancels.
     pub struct AudioMuteGuard {
         restore_output: bool,
-        remute_mic: Option<String>,
+        muted_sessions: Vec<ISimpleAudioVolume>,
+        com_init: bool,
     }
 
     impl AudioMuteGuard {
-        pub fn enter(mute_output: bool, auto_mute_mic: bool, device_id: &str) -> Self {
+        pub fn enter(mute_output: bool, mute_other_mics: bool) -> Self {
+            let com_init = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() };
             let restore_output = mute_output && set_render_mute(true);
-            let remute_mic = if auto_mute_mic {
-                set_mic_mute(device_id, false);
-                Some(device_id.to_owned())
-            } else {
-                None
-            };
-            Self { restore_output, remute_mic }
+            let muted_sessions = if mute_other_mics { mute_other_app_mics() } else { Vec::new() };
+            Self { restore_output, muted_sessions, com_init }
         }
     }
 
     impl Drop for AudioMuteGuard {
         fn drop(&mut self) {
-            if self.restore_output {
-                let _ = set_render_mute(false);
-            }
-            if let Some(dev) = &self.remute_mic {
-                set_mic_mute(dev, true);
+            unsafe {
+                for vol in self.muted_sessions.drain(..) {
+                    let _ = vol.SetMute(false, std::ptr::null());
+                }
+                if self.restore_output {
+                    let _ = set_render_mute(false);
+                }
+                if self.com_init {
+                    CoUninitialize();
+                }
             }
         }
     }
