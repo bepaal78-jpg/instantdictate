@@ -33,9 +33,47 @@ pub fn level_from(samples: &[f32]) -> f32 {
     ((rms_db(samples) + 50.0) / 36.0).clamp(0.0, 1.0)
 }
 
+/// Exclusive Mode bypasses the Windows mic boost/AGC, so quiet (dynamic) mics
+/// arrive far below speech level. Boosts speech to about -20 dBFS, at most +30 dB,
+/// without clipping. Pure room noise (below -60 dBFS) is left alone.
+pub fn normalize(samples: &mut [f32]) {
+    let mut loud: Vec<f32> = samples.chunks(480).map(rms_db).collect();
+    if loud.is_empty() {
+        return;
+    }
+    loud.sort_by(f32::total_cmp);
+    let speech = loud[(loud.len() - 1) * 95 / 100];
+    if speech < -60.0 {
+        return;
+    }
+    let peak = samples.iter().fold(0.0f32, |m, s| m.max(s.abs())).max(1e-6);
+    let gain = 10f32.powf((-20.0 - speech).clamp(0.0, 30.0) / 20.0).min(0.97 / peak).max(1.0);
+    samples.iter_mut().for_each(|s| *s *= gain);
+}
+
 /// Whisper invents sentences for silent audio, so silence never reaches it.
 pub fn has_speech(samples: &[f32]) -> bool {
     samples.chunks(480).filter(|c| rms_db(c) > SPEECH_DB).count() >= 3
+}
+
+#[cfg(test)]
+mod gain_tests {
+    use super::*;
+
+    fn tone(amp: f32) -> Vec<f32> {
+        (0..SAMPLE_RATE).map(|i| amp * (i as f32 * 0.1).sin()).collect()
+    }
+
+    #[test]
+    fn quiet_speech_is_boosted_and_noise_is_not() {
+        let mut quiet = tone(0.01);
+        assert!(!has_speech(&tone(0.002)));
+        normalize(&mut quiet);
+        assert!(rms_db(&quiet) > -22.0 && quiet.iter().all(|s| s.abs() <= 0.97));
+        let mut noise = tone(0.0005);
+        normalize(&mut noise);
+        assert_eq!(noise, tone(0.0005));
+    }
 }
 
 #[cfg(windows)]
@@ -171,6 +209,7 @@ mod win {
                     CoUninitialize();
                 }
                 level.set(0.0);
+                normalize(&mut pcm);
                 pcm
             })?;
             Ok(Self { ctl, wake, thread: Some(thread) })
@@ -411,10 +450,11 @@ mod win {
         notify: &impl Fn(Notice),
     ) -> Result<()> {
         let dev = open(device)?;
-        let (client, fmt) = if exclusive {
-            init_exclusive(&dev).or_else(|_| init_shared(&dev))?
-        } else {
-            init_shared(&dev)?
+        let raw = if exclusive { init_exclusive(&dev).ok() } else { None };
+        let meter_gain = if raw.is_some() { 4.0 } else { 1.0 }; // +12 dB
+        let (client, fmt) = match raw {
+            Some(r) => r,
+            None => init_shared(&dev)?,
         };
         client.SetEventHandle(event)?;
         let capture: IAudioCaptureClient = client.GetService()?;
@@ -431,7 +471,8 @@ mod win {
                 break Err(e);
             }
             let window = &pcm[pcm.len().saturating_sub(SAMPLE_RATE as usize * 24 / 1000)..];
-            level.set(if window.is_empty() { 0.0 } else { level_from(window) });
+            let meter: Vec<f32> = window.iter().map(|s| s * meter_gain).collect();
+            level.set(if meter.is_empty() { 0.0 } else { level_from(&meter) });
 
             match ctl.load(Ordering::Acquire) {
                 DISCARD => break Ok(()),
