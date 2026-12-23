@@ -108,9 +108,9 @@ fn run_session(
     id: u64,
     mailbox: Mailbox,
 ) {
-    let mute_guard = AudioMuteGuard::enter(mute_output, auto_mute_mic);
+    let mute_guard = AudioMuteGuard::enter(mute_output);
     let notices = mailbox.clone();
-    let Ok(recorder) = Recorder::start(device, level, move |n| notices.post(Event::Mic(id, n))) else {
+    let Ok(recorder) = Recorder::start(device, auto_mute_mic, level, move |n| notices.post(Event::Mic(id, n))) else {
         return mailbox.post(Event::Mic(id, Notice::Failed));
     };
     let c = cancel.clone();

@@ -47,11 +47,13 @@ mod win {
     use std::sync::atomic::AtomicU8;
     use std::thread::JoinHandle;
     use std::time::Instant;
-    use windows::core::{Interface, Result, HSTRING};
+    use windows::core::{Result, HSTRING};
     use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Foundation::{CloseHandle, E_FAIL, HANDLE};
     use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
     use windows::Win32::Media::Audio::*;
+    use windows::Win32::Media::KernelStreaming::KSDATAFORMAT_SUBTYPE_PCM;
+    use windows::Win32::Media::Multimedia::KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
     use windows::Win32::System::Com::*;
     use windows::Win32::System::Threading::{CreateEventW, SetEvent, WaitForSingleObject};
 
@@ -79,65 +81,23 @@ mod win {
         }
     }
 
-    /// Mutes microphone capture sessions of all OTHER apps (Discord, Teams, Chrome, etc.)
-    /// while leaving Blitztext's own process unmuted.
-    fn mute_other_app_mics() -> Vec<ISimpleAudioVolume> {
-        let my_pid = std::process::id();
-        let mut muted = Vec::new();
-        unsafe {
-            let Ok(e) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) else {
-                return muted;
-            };
-            let Ok(list) = e.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE) else {
-                return muted;
-            };
-            let count = list.GetCount().unwrap_or(0);
-            for i in 0..count {
-                let Ok(dev) = list.Item(i) else { continue };
-                let Ok(mgr) = dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else { continue };
-                let Ok(sessions) = mgr.GetSessionEnumerator() else { continue };
-                let scount = sessions.GetCount().unwrap_or(0);
-                for j in 0..scount {
-                    let Ok(ctrl) = sessions.GetSession(j) else { continue };
-                    let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else { continue };
-                    let pid = ctrl2.GetProcessId().unwrap_or(0);
-                    if pid == 0 || pid == my_pid {
-                        continue;
-                    }
-                    let Ok(vol) = ctrl.cast::<ISimpleAudioVolume>() else { continue };
-                    let already = vol.GetMute().map(|b| b.as_bool()).unwrap_or(true);
-                    if !already && vol.SetMute(true, std::ptr::null()).is_ok() {
-                        muted.push(vol);
-                    }
-                }
-            }
-        }
-        muted
-    }
-
-    /// RAII guard: during recording only, mutes Windows speaker output and/or other apps'
-    /// microphone sessions, then restores everything immediately when recording ends or cancels.
+    /// RAII guard: mutes Windows speaker output while recording and restores it on drop.
     pub struct AudioMuteGuard {
         restore_output: bool,
-        muted_sessions: Vec<ISimpleAudioVolume>,
         com_init: bool,
     }
 
     impl AudioMuteGuard {
-        pub fn enter(mute_output: bool, mute_other_mics: bool) -> Self {
+        pub fn enter(mute_output: bool) -> Self {
             let com_init = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() };
             let restore_output = mute_output && set_render_mute(true);
-            let muted_sessions = if mute_other_mics { mute_other_app_mics() } else { Vec::new() };
-            Self { restore_output, muted_sessions, com_init }
+            Self { restore_output, com_init }
         }
     }
 
     impl Drop for AudioMuteGuard {
         fn drop(&mut self) {
             unsafe {
-                for vol in self.muted_sessions.drain(..) {
-                    let _ = vol.SetMute(false, std::ptr::null());
-                }
                 if self.restore_output {
                     let _ = set_render_mute(false);
                 }
@@ -176,7 +136,12 @@ mod win {
     }
 
     impl Recorder {
-        pub fn start(device: String, level: Level, notify: impl Fn(Notice) + Send + 'static) -> Result<Self> {
+        pub fn start(
+            device: String,
+            exclusive: bool,
+            level: Level,
+            notify: impl Fn(Notice) + Send + 'static,
+        ) -> Result<Self> {
             let ctl = Arc::new(AtomicU8::new(RUN));
             let wake = Arc::new(Event(unsafe { CreateEventW(None, false, false, None)? }));
             let (c, w) = (ctl.clone(), wake.clone());
@@ -184,7 +149,7 @@ mod win {
                 let mut pcm = Vec::new();
                 unsafe {
                     let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-                    let r = record(&device, &level, &c, w.0, &mut pcm, &notify);
+                    let r = record(&device, exclusive, &level, &c, w.0, &mut pcm, &notify);
                     if r.is_err() && pcm.is_empty() {
                         notify(Notice::Failed);
                     }
@@ -230,15 +195,126 @@ mod win {
         e.GetDefaultAudioEndpoint(eCapture, eConsole)
     }
 
-    unsafe fn record(
-        device: &str,
-        level: &Level,
-        ctl: &AtomicU8,
-        event: HANDLE,
-        pcm: &mut Vec<f32>,
-        notify: &impl Fn(Notice),
-    ) -> Result<()> {
-        let client: IAudioClient = open(device)?.Activate(CLSCTX_ALL, None)?;
+    #[derive(Clone, Copy)]
+    struct StreamFmt {
+        rate: u32,
+        channels: usize,
+        bits: u16,
+        is_float: bool,
+    }
+
+    unsafe fn parse_fmt(wf: *const WAVEFORMATEX) -> Option<StreamFmt> {
+        let f = &*wf;
+        let (is_float, valid_bits) = if f.wFormatTag == 3 {
+            (true, f.wBitsPerSample)
+        } else if f.wFormatTag == 1 {
+            (false, f.wBitsPerSample)
+        } else if f.wFormatTag == 0xFFFE && f.cbSize >= 22 {
+            let ext = &*(wf as *const WAVEFORMATEXTENSIBLE);
+            let sub = ext.SubFormat;
+            if sub == KSDATAFORMAT_SUBTYPE_IEEE_FLOAT {
+                (true, f.wBitsPerSample)
+            } else if sub == KSDATAFORMAT_SUBTYPE_PCM {
+                (false, f.wBitsPerSample)
+            } else {
+                return None;
+            }
+        } else {
+            return None;
+        };
+        if !matches!((is_float, valid_bits), (true, 32) | (false, 16) | (false, 24) | (false, 32)) {
+            return None;
+        }
+        Some(StreamFmt { rate: f.nSamplesPerSec, channels: f.nChannels.max(1) as usize, bits: valid_bits, is_float })
+    }
+
+    /// Tries WASAPI Exclusive Mode so ONLY Blitztext receives microphone audio while
+    /// all other apps (Discord, Teams, Chrome, etc.) receive silence during recording.
+    unsafe fn init_exclusive(dev: &IMMDevice) -> Result<(IAudioClient, StreamFmt)> {
+        let try_fmt = |wf: *const WAVEFORMATEX| -> Result<(IAudioClient, StreamFmt)> {
+            let parsed = parse_fmt(wf).ok_or_else(|| windows::core::Error::from(E_FAIL))?;
+            let client: IAudioClient = dev.Activate(CLSCTX_ALL, None)?;
+            let (mut period, mut _min) = (0i64, 0i64);
+            client.GetDevicePeriod(Some(&mut period), Some(&mut _min))?;
+            if period <= 0 {
+                period = 100_000; // 10 ms
+            }
+            match client.Initialize(
+                AUDCLNT_SHAREMODE_EXCLUSIVE,
+                AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+                period,
+                period,
+                wf,
+                None,
+            ) {
+                Ok(()) => Ok((client, parsed)),
+                Err(e) if e.code() == AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED => {
+                    let frames = client.GetBufferSize()?;
+                    let aligned = ((10_000_000.0 * frames as f64 / parsed.rate as f64) + 0.5) as i64;
+                    drop(client);
+                    let client2: IAudioClient = dev.Activate(CLSCTX_ALL, None)?;
+                    client2.Initialize(
+                        AUDCLNT_SHAREMODE_EXCLUSIVE,
+                        AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+                        aligned,
+                        aligned,
+                        wf,
+                        None,
+                    )?;
+                    Ok((client2, parsed))
+                }
+                Err(e) => Err(e),
+            }
+        };
+
+        // 1. Try mix format first (hardware native rate/channels).
+        if let Ok(probe) = dev.Activate::<IAudioClient>(CLSCTX_ALL, None) {
+            if let Ok(mix) = probe.GetMixFormat() {
+                let res = try_fmt(mix);
+                let rate = (*mix).nSamplesPerSec;
+                let ch = (*mix).nChannels;
+                CoTaskMemFree(Some(mix as *const _));
+                if res.is_ok() {
+                    return res;
+                }
+                // 2. Same rate/channels as 16-bit PCM (most hardware drivers accept this in exclusive mode).
+                for channels in [ch, 2, 1] {
+                    let pcm16 = WAVEFORMATEX {
+                        wFormatTag: 1,
+                        nChannels: channels,
+                        nSamplesPerSec: rate,
+                        nAvgBytesPerSec: rate * channels as u32 * 2,
+                        nBlockAlign: channels * 2,
+                        wBitsPerSample: 16,
+                        cbSize: 0,
+                    };
+                    if let Ok(ok) = try_fmt(&pcm16) {
+                        return Ok(ok);
+                    }
+                }
+            }
+        }
+
+        // 3. Common hardware PCM fallbacks.
+        for &(rate, ch) in &[(48_000u32, 2u16), (48_000, 1), (44_100, 2), (44_100, 1), (16_000, 1)] {
+            let pcm16 = WAVEFORMATEX {
+                wFormatTag: 1,
+                nChannels: ch,
+                nSamplesPerSec: rate,
+                nAvgBytesPerSec: rate * ch as u32 * 2,
+                nBlockAlign: ch * 2,
+                wBitsPerSample: 16,
+                cbSize: 0,
+            };
+            if let Ok(ok) = try_fmt(&pcm16) {
+                return Ok(ok);
+            }
+        }
+        Err(windows::core::Error::from(E_FAIL))
+    }
+
+    unsafe fn init_shared(dev: &IMMDevice) -> Result<(IAudioClient, StreamFmt)> {
+        let client: IAudioClient = dev.Activate(CLSCTX_ALL, None)?;
         let format = WAVEFORMATEX {
             wFormatTag: 3, // WAVE_FORMAT_IEEE_FLOAT
             nChannels: 1,
@@ -258,16 +334,70 @@ mod win {
             &format,
             None,
         )?;
+        Ok((client, StreamFmt { rate: SAMPLE_RATE, channels: 1, bits: 32, is_float: true }))
+    }
+
+    struct Resampler {
+        step: f64,
+        pos: f64,
+        prev: f32,
+        has_prev: bool,
+    }
+
+    impl Resampler {
+        fn new(src_rate: u32) -> Self {
+            Self { step: src_rate as f64 / SAMPLE_RATE as f64, pos: 0.0, prev: 0.0, has_prev: false }
+        }
+
+        fn push(&mut self, mono: &[f32], out: &mut Vec<f32>) {
+            if (self.step - 1.0).abs() < 1e-6 {
+                out.extend_from_slice(mono);
+                return;
+            }
+            for &s in mono {
+                if !self.has_prev {
+                    self.prev = s;
+                    self.has_prev = true;
+                    continue;
+                }
+                while self.pos < 1.0 {
+                    let frac = self.pos as f32;
+                    out.push(self.prev + (s - self.prev) * frac);
+                    self.pos += self.step;
+                }
+                self.pos -= 1.0;
+                self.prev = s;
+            }
+        }
+    }
+
+    unsafe fn record(
+        device: &str,
+        exclusive: bool,
+        level: &Level,
+        ctl: &AtomicU8,
+        event: HANDLE,
+        pcm: &mut Vec<f32>,
+        notify: &impl Fn(Notice),
+    ) -> Result<()> {
+        let dev = open(device)?;
+        let (client, fmt) = if exclusive {
+            init_exclusive(&dev).or_else(|_| init_shared(&dev))?
+        } else {
+            init_shared(&dev)?
+        };
         client.SetEventHandle(event)?;
         let capture: IAudioCaptureClient = client.GetService()?;
         client.Start()?;
         pcm.reserve(SAMPLE_RATE as usize * 30);
+        let mut resampler = Resampler::new(fmt.rate);
+        let mut scratch = Vec::with_capacity(2048);
 
         let mut stop_at: Option<Instant> = None;
         let mut limit_sent = false;
         let result = loop {
             WaitForSingleObject(event, 50);
-            if let Err(e) = drain(&capture, pcm) {
+            if let Err(e) = drain(&capture, fmt, &mut resampler, &mut scratch, pcm) {
                 break Err(e);
             }
             let window = &pcm[pcm.len().saturating_sub(SAMPLE_RATE as usize * 24 / 1000)..];
@@ -292,16 +422,60 @@ mod win {
         result
     }
 
-    unsafe fn drain(capture: &IAudioCaptureClient, pcm: &mut Vec<f32>) -> Result<()> {
+    unsafe fn drain(
+        capture: &IAudioCaptureClient,
+        fmt: StreamFmt,
+        resampler: &mut Resampler,
+        scratch: &mut Vec<f32>,
+        pcm: &mut Vec<f32>,
+    ) -> Result<()> {
         while capture.GetNextPacketSize()? > 0 {
             let (mut data, mut frames, mut flags) = (std::ptr::null_mut(), 0u32, 0u32);
             capture.GetBuffer(&mut data, &mut frames, &mut flags, None, None)?;
+            let n = frames as usize;
+            scratch.clear();
             if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 {
-                pcm.resize(pcm.len() + frames as usize, 0.0);
+                scratch.resize(n, 0.0);
             } else {
-                pcm.extend_from_slice(std::slice::from_raw_parts(data as *const f32, frames as usize));
+                let ch = fmt.channels;
+                let inv_ch = 1.0 / ch as f32;
+                match (fmt.is_float, fmt.bits) {
+                    (true, 32) => {
+                        let slice = std::slice::from_raw_parts(data as *const f32, n * ch);
+                        for frame in slice.chunks_exact(ch) {
+                            scratch.push(frame.iter().sum::<f32>() * inv_ch);
+                        }
+                    }
+                    (false, 16) => {
+                        let slice = std::slice::from_raw_parts(data as *const i16, n * ch);
+                        for frame in slice.chunks_exact(ch) {
+                            let sum: f32 = frame.iter().map(|&s| s as f32 / 32768.0).sum();
+                            scratch.push(sum * inv_ch);
+                        }
+                    }
+                    (false, 24) => {
+                        let slice = std::slice::from_raw_parts(data as *const u8, n * ch * 3);
+                        for frame in slice.chunks_exact(ch * 3) {
+                            let mut sum = 0.0f32;
+                            for c in frame.chunks_exact(3) {
+                                let v = ((c[0] as i32) | ((c[1] as i32) << 8) | ((c[2] as i32) << 16)) << 8 >> 8;
+                                sum += v as f32 / 8_388_608.0;
+                            }
+                            scratch.push(sum * inv_ch);
+                        }
+                    }
+                    (false, 32) => {
+                        let slice = std::slice::from_raw_parts(data as *const i32, n * ch);
+                        for frame in slice.chunks_exact(ch) {
+                            let sum: f32 = frame.iter().map(|&s| s as f32 / 2_147_483_648.0).sum();
+                            scratch.push(sum * inv_ch);
+                        }
+                    }
+                    _ => scratch.resize(n, 0.0),
+                }
             }
             capture.ReleaseBuffer(frames)?;
+            resampler.push(scratch, pcm);
         }
         Ok(())
     }
