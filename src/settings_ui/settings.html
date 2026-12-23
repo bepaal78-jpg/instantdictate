@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+
+<html lang="de">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Blitztext Einstellungen</title>
+<style>@font-face { font-family: Inter; font-weight: 400 600; src: url(data:font/woff2;base64,{{INTER}}) format("woff2") }
+*, *::before, *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0
+    }
+:root {
+    --bg: #F4F4F6;
+    --card: #FFF;
+    --separator: #E6E6EA;
+    --text-primary: #2B2F3A;
+    --text-secondary: #7A7F8C;
+    --accent: #FF6A3D;
+    --control-bg: #F4F4F6;
+    --control-border: #E0E0E5;
+    --seg-bg: #E9E9EE;
+    --seg-active: #FFF;
+    --btn-bg: #FFF;
+    --btn-hover: #FAFAFC;
+    --btn-active: #F1F1F4;
+    --kbd-bg: #F7F7F9;
+    --kbd-border: #DCDCE2;
+    --toggle-off: #DCDCE2;
+    --chip-bg: #F4F4F6;
+    --shadow-card: 0 1px 3px rgba(16, 24, 40, 0.04), 0 1px 2px rgba(16, 24, 40, 0.02)
+    }
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #161618;
+    --card: #222226;
+    --separator: #323238;
+    --text-primary: #F5F5F7;
+    --text-secondary: #9898A2;
+    --accent: #FF6A3D;
+    --control-bg: #2C2C32;
+    --control-border: #3E3E46;
+    --seg-bg: #2B2B31;
+    --seg-active: #3B3B44;
+    --btn-bg: #2C2C32;
+    --btn-hover: #35353D;
+    --btn-active: #26262C;
+    --kbd-bg: #2C2C32;
+    --kbd-border: #44444E;
+    --toggle-off: #3E3E46;
+    --chip-bg: #2B2B31;
+    --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.25)
+    }
+html, body {
+    background-color: var(--bg);
+    color: var(--text-primary);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 13.5px;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale
+    }
+body {
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    padding: 28px 16px 40px
+    }
+.container {
+    width: 100%;
+    max-width: 560px;
+    display: flex;
+    flex-direction: column;
+    gap: 24px
+    }
+.group {
+    display: flex;
+    flex-direction: column;
+    gap: 10px
+    }
+.group-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    padding-left: 14px;
+    letter-spacing: -0.01em
+    }
+.card {
+    background: var(--card);
+    border-radius: 14px;
+    box-shadow: var(--shadow-card);
+    overflow: hidden
+    }
+.row {
+    min-height: 48px;
+    padding: 8px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px
+    }
+.row + .row {
+    border-top: 1px solid var(--separator)
+    }
+.row-label {
+    font-size: 13.5px;
+    font-weight: 400;
+    color: var(--text-primary);
+    white-space: nowrap
+    }
+.row-control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0
+    }
+.note-row {
+    padding: 0 16px 12px;
+    margin-top: -2px;
+    font-size: 12px;
+    color: var(--text-secondary)
+    }
+/* Segmented Control */
+.segmented {
+    display: inline-flex;
+    background: var(--seg-bg);
+    padding: 3px;
+    border-radius: 10px;
+    gap: 2px;
+    align-self: flex-start
+    }
+.segmented.full {
+    width: 100%
+    }
+.segmented.full .seg-btn {
+    flex: 1;
+    text-align: center
+    }
+.seg-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    padding: 5px 14px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease
+    }
+.seg-btn.active {
+    background: var(--seg-active);
+    color: var(--text-primary);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12)
+    }
+.segmented.small .seg-btn {
+    font-size: 12.5px;
+    padding: 4px 12px
+    }
+/* Inputs & Selects */
+.input, .select {
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--text-primary);
+    background: var(--control-bg);
+    border: 1px solid var(--control-border);
+    border-radius: 8px;
+    height: 30px;
+    padding: 0 10px;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease
+    }
+.input:focus, .select:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2.5px rgba(255, 106, 61, 0.2)
+    }
+.input::placeholder {
+    color: var(--text-secondary)
+    }
+.input-api {
+    width: 168px
+    }
+.input-path {
+    width: 224px;
+    color: var(--text-primary)
+    }
+.select {
+    padding-right: 28px;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%237A7F8C' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 9px center;
+    cursor: pointer
+    }
+/* Buttons */
+.btn {
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-primary);
+    background: var(--btn-bg);
+    border: 1px solid var(--control-border);
+    border-radius: 8px;
+    height: 30px;
+    padding: 0 12px;
+    cursor: pointer;
+    box-shadow: 0 1px 1px rgba(0, 0, 0, 0.04);
+    transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease
+    }
+.btn:hover {
+    background: var(--btn-hover)
+    }
+.btn:focus-visible {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2.5px rgba(255, 106, 61, 0.2)
+    }
+/* Status */
+.status-connected {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: #1F9D55
+    }
+/* Keycaps */
+.keycaps {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px
+    }
+.kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 34px;
+    height: 26px;
+    padding: 0 8px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-primary);
+    background: var(--kbd-bg);
+    border: 1px solid var(--kbd-border);
+    border-bottom-width: 2px;
+    border-radius: 6px
+    }
+/* iOS Toggle Switch */
+.toggle {
+    position: relative;
+    display: inline-block;
+    width: 42px;
+    height: 24px;
+    flex-shrink: 0
+    }
+.toggle input {
+    opacity: 0;
+    width: 0;
+    height: 0
+    }
+.toggle-track {
+    position: absolute;
+    inset: 0;
+    background-color: var(--toggle-off);
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background-color 0.2s ease
+    }
+.toggle-track::before {
+    content: "";
+    position: absolute;
+    height: 20px;
+    width: 20px;
+    left: 2px;
+    top: 2px;
+    background-color: #FFF;
+    border-radius: 50%;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+    transition: transform 0.2s ease
+    }
+.toggle input:checked + .toggle-track {
+    background-color: var(--accent)
+    }
+.toggle input:checked + .toggle-track::before {
+    transform: translatex(18px)
+    }
+.toggle input:focus-visible + .toggle-track {
+    box-shadow: 0 0 0 2.5px rgba(255, 106, 61, 0.25)
+    }
+[hidden] { display: none !important }
+body { user-select: none; cursor: default }
+input { user-select: text; cursor: text }
+::-webkit-scrollbar { display: none }
+#mic { max-width: 300px; text-overflow: ellipsis }
+.status-connected.error { color: #E5483B }
+.status-connected.busy { color: var(--text-secondary) }
+.kbd.listening { color: var(--accent); border-color: var(--accent) }
+.seg-btn:focus-visible { outline: 2px solid rgba(255, 106, 61, 0.5) }
+.btn:active { background: var(--btn-active) }
+.key-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 0 16px 12px;
+    margin-top: -2px
+    }
+.key-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 6px 3px 9px;
+    border-radius: 7px;
+    background: var(--chip-bg);
+    border: 1px solid var(--control-border);
+    font-size: 12px;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    color: var(--text-primary)
+    }
+.key-chip .idx {
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-weight: 600
+    }
+.key-del {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-size: 14px;
+    line-height: 1;
+    padding: 0 3px;
+    border-radius: 4px
+    }
+.key-del:hover {
+    color: #E5483B;
+    background: rgba(229, 72, 59, 0.12)
+    }
+select option {
+    background: var(--card);
+    color: var(--text-primary)
+    }</style>
+</head>
+<body>
+<main class="container">
+<section aria-labelledby="group-transkription" class="group">
+<h2 class="group-title" id="group-transkription">Transkription</h2>
+<div aria-label="Transkriptionsmodus" class="segmented full" role="tablist">
+<button aria-selected="true" class="seg-btn active" data-engine="groq" role="tab" type="button">Groq API</button>
+<button aria-selected="false" class="seg-btn" data-engine="local" role="tab" type="button">Lokal</button>
+</div>
+<div class="card" id="card-groq">
+<div class="row">
+<label class="row-label" for="api-key">API-Schlüssel</label>
+<div class="row-control">
+<input class="input input-api" id="api-key" placeholder="gsk_… einfügen" type="password"/>
+<button class="btn" id="save-key" type="button">Hinzufügen</button>
+</div>
+</div>
+<div class="key-list" id="key-list" hidden></div>
+<div class="note-row" id="key-note" hidden>Wechselt bei Limit (429) automatisch zum nächsten Schlüssel.</div>
+<div class="row">
+<label class="row-label" for="groq-model">Modell</label>
+<div class="row-control">
+<select class="select" id="groq-model">
+<option selected="">whisper-large-v3-turbo</option>
+<option>whisper-large-v3</option>
+</select>
+</div>
+</div>
+<div class="row">
+<button class="btn" id="test" type="button">Verbindung testen</button>
+<span class="status-connected" id="status" role="status"></span>
+</div>
+</div>
+<div class="card" id="card-local" hidden>
+<div class="row">
+<label class="row-label" for="local-model">Modelldatei</label>
+<div class="row-control">
+<input class="input input-path" id="local-model" readonly="" type="text" placeholder="Kein Modell gewählt"/>
+<button class="btn" id="pick-model" type="button">Auswählen</button>
+</div>
+</div>
+<div class="note-row">Audio bleibt auf diesem Gerät.</div>
+</div>
+<div class="card">
+<div class="row">
+<label class="row-label" for="language">Sprache</label>
+<div class="row-control">
+<select class="select" id="language"></select>
+</div>
+</div>
+</div>
+</section>
+<section aria-labelledby="group-animation" class="group">
+<h2 class="group-title" id="group-animation">Animation</h2>
+<div class="card">
+<div class="row">
+<label class="row-label" for="anim-style">Stil</label>
+<div class="row-control">
+<select class="select" id="anim-style">
+<option value="DynamicIsland">Dynamic Island Morph</option>
+<option value="FluidRise">Fluid Rise</option>
+<option value="LiquidExpansion">Liquid Expansion</option>
+<option value="SonicBloom">Sonic Bloom</option>
+<option value="OrbitalPulse">Orbital Pulse</option>
+<option value="MagneticSnap">Magnetic Snap</option>
+</select>
+<button class="btn" id="preview" type="button">Vorschau testen</button>
+</div>
+</div>
+<div class="row">
+<span class="row-label">Position</span>
+<div class="row-control">
+<div aria-label="Overlay-Position" class="segmented small" role="tablist">
+<button aria-selected="true" class="seg-btn active" data-position="bottom" role="tab" type="button">Unten</button>
+<button aria-selected="false" class="seg-btn" data-position="top" role="tab" type="button">Oben</button>
+<button aria-selected="false" class="seg-btn" data-position="right" role="tab" type="button">Rechts</button>
+</div>
+</div>
+</div>
+</div>
+</section>
+<section aria-labelledby="group-aufnahme" class="group">
+<h2 class="group-title" id="group-aufnahme">Aufnahme</h2>
+<div class="card">
+<div class="row">
+<span class="row-label">Tastenkürzel</span>
+<div class="row-control">
+<span class="keycaps" id="hotkey"></span>
+<button class="btn" id="change-hotkey" type="button">Ändern</button>
+</div>
+</div>
+<div class="row">
+<span class="row-label">Modus</span>
+<div class="row-control">
+<div aria-label="Aufnahmemodus" class="segmented small" role="tablist">
+<button aria-selected="true" class="seg-btn active" data-mode="hold" role="tab" type="button">Halten</button>
+<button aria-selected="false" class="seg-btn" data-mode="toggle" role="tab" type="button">Umschalten</button>
+</div>
+</div>
+</div>
+<div class="note-row">Doppelklick im Halten-Modus rastet freihändig ein.</div>
+<div class="row">
+<label class="row-label" for="mic">Mikrofon</label>
+<div class="row-control">
+<select class="select" id="mic"></select>
+</div>
+</div>
+<div class="row">
+<label class="row-label" for="mute-output">Windows-Ton bei Aufnahme muten</label>
+<div class="row-control">
+<label class="toggle">
+<input id="mute-output" type="checkbox"/>
+<span class="toggle-track"></span>
+</label>
+</div>
+</div>
+<div class="row">
+<label class="row-label" for="auto-mute-mic">Mikrofon automatisch stummschalten</label>
+<div class="row-control">
+<label class="toggle">
+<input id="auto-mute-mic" type="checkbox"/>
+<span class="toggle-track"></span>
+</label>
+</div>
+</div>
+</div>
+</section>
+<section aria-labelledby="group-system" class="group">
+<h2 class="group-title" id="group-system">System</h2>
+<div class="card">
+<div class="row">
+<span class="row-label">Darstellung</span>
+<div class="row-control">
+<div aria-label="Farbschema" class="segmented small" role="tablist">
+<button aria-selected="true" class="seg-btn active" data-theme="light" role="tab" type="button">Hell</button>
+<button aria-selected="false" class="seg-btn" data-theme="dark" role="tab" type="button">Dunkel</button>
+<button aria-selected="false" class="seg-btn" data-theme="system" role="tab" type="button">System</button>
+</div>
+</div>
+</div>
+<div class="row">
+<label class="row-label" for="autostart">Mit Windows starten</label>
+<div class="row-control">
+<label class="toggle">
+<input id="autostart" type="checkbox"/>
+<span class="toggle-track"></span>
+</label>
+</div>
+</div>
+<div class="row">
+<label class="row-label" for="auto-update">Automatisch aktualisieren</label>
+<div class="row-control">
+<label class="toggle">
+<input id="auto-update" type="checkbox"/>
+<span class="toggle-track"></span>
+</label>
+</div>
+</div>
+<div class="row">
+<span class="row-label" id="version-label">Version</span>
+<div class="row-control">
+<span class="status-connected" id="update-status" role="status"></span>
+<button class="btn" id="check-update" type="button">Updates prüfen</button>
+</div>
+</div>
+</div>
+</section>
+</main>
+<script>{{SCRIPT}}</script>
+</body>
+</html>
