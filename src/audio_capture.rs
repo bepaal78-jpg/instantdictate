@@ -47,15 +47,30 @@ mod win {
     use std::sync::atomic::AtomicU8;
     use std::thread::JoinHandle;
     use std::time::Instant;
-    use windows::core::{Result, HSTRING};
+    use windows::core::{GUID, Result, HSTRING};
     use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-    use windows::Win32::Foundation::{CloseHandle, E_FAIL, HANDLE};
+    use windows::Win32::Foundation::{CloseHandle, E_FAIL, HANDLE, PROPERTYKEY};
     use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
     use windows::Win32::Media::Audio::*;
     use windows::Win32::Media::KernelStreaming::KSDATAFORMAT_SUBTYPE_PCM;
     use windows::Win32::Media::Multimedia::KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
     use windows::Win32::System::Com::*;
     use windows::Win32::System::Threading::{CreateEventW, SetEvent, WaitForSingleObject};
+
+    /// `PKEY_AudioEngine_DeviceFormat` (`{f19f064d-082c-4e27-bc73-6882a1bb8e4c}, 0`) —
+    /// the exact hardware PCM format required for WASAPI Exclusive Mode (e.g. Intel SST 24-in-32).
+    const PKEY_AUDIOENGINE_DEVICEFORMAT: PROPERTYKEY = PROPERTYKEY {
+        fmtid: GUID::from_u128(0xf19f064d_082c_4e27_bc73_6882a1bb8e4c),
+        pid: 0,
+    };
+
+    #[repr(C)]
+    struct PropBlob {
+        vt: u16,
+        _r: [u16; 3],
+        cb_size: u32,
+        p_data: *const u8,
+    }
 
     fn render_volume() -> Result<IAudioEndpointVolume> {
         unsafe {
@@ -267,7 +282,22 @@ mod win {
             }
         };
 
-        // 1. Try mix format first (hardware native rate/channels).
+        // 0. Try the hardware's exact PKEY_AudioEngine_DeviceFormat first (required by Intel SST etc.).
+        if let Ok(store) = dev.OpenPropertyStore(STGM_READ) {
+            if let Ok(pv) = store.GetValue(&PKEY_AUDIOENGINE_DEVICEFORMAT) {
+                let raw = &*(pv.as_raw() as *const PropBlob);
+                if raw.vt == 65 // VT_BLOB
+                    && !raw.p_data.is_null()
+                    && raw.cb_size as usize >= std::mem::size_of::<WAVEFORMATEX>()
+                {
+                    if let Ok(ok) = try_fmt(raw.p_data as *const WAVEFORMATEX) {
+                        return Ok(ok);
+                    }
+                }
+            }
+        }
+
+        // 1. Try mix format next (hardware native rate/channels).
         if let Ok(probe) = dev.Activate::<IAudioClient>(CLSCTX_ALL, None) {
             if let Ok(mix) = probe.GetMixFormat() {
                 let res = try_fmt(mix);

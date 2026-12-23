@@ -10,7 +10,7 @@ use std::process::Command;
 use windows::core::{w, Error, Result as WinResult, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::Networking::WinHttp::*;
-use windows::Win32::System::Threading::{CREATE_NO_WINDOW, DETACHED_PROCESS};
+use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_CLOSE};
 
 pub const REPO: &str = "bepaal78-jpg/blitztext";
@@ -94,52 +94,44 @@ pub fn download_and_install(release: &Release, relaunch_settings: bool) -> Resul
     let pkg = stage.join(&release.asset);
     fs::write(&pkg, &bytes).map_err(|e| e.to_string())?;
 
-    let script = stage.join("apply.ps1");
+    let script = stage.join("apply.cmd");
     let is_zip = release.asset.to_ascii_lowercase().ends_with(".zip");
-    let dst = ps_escape(&install_dir.to_string_lossy());
-    let src = ps_escape(&pkg.to_string_lossy());
-    let stage_s = ps_escape(&stage.to_string_lossy());
+    let dst = install_dir.to_string_lossy();
+    let src = pkg.to_string_lossy();
+    let stage_s = stage.to_string_lossy();
+    let copy_step = if is_zip {
+        format!(
+            "mkdir \"{stage_s}\\extracted\" >nul 2>&1\r\n\
+             tar -xf \"{src}\" -C \"{stage_s}\\extracted\" >nul 2>&1\r\n\
+             xcopy /E /Y /I /Q \"{stage_s}\\extracted\\*\" \"{dst}\\\" >nul 2>&1"
+        )
+    } else {
+        format!("copy /Y \"{src}\" \"{dst}\\Blitztext.exe\" >nul 2>&1")
+    };
     let extra_launch = if relaunch_settings {
-        format!("Start-Process -FilePath '{dst}\\Blitztext.exe' -ArgumentList '--settings'\n")
+        format!("start \"\" \"{dst}\\Blitztext.exe\" --settings\r\n")
     } else {
         String::new()
     };
-    let copy_step = if is_zip {
-        format!(
-            "$ex = '{stage_s}\\extracted'\n\
-             Expand-Archive -Path '{src}' -DestinationPath $ex -Force\n\
-             Copy-Item -Path \"$ex\\*\" -Destination '{dst}' -Recurse -Force\n"
-        )
-    } else {
-        format!("Copy-Item -Path '{src}' -Destination '{dst}\\Blitztext.exe' -Force\n")
-    };
-    let ps = format!(
-        "$ErrorActionPreference = 'SilentlyContinue'\n\
-         for ($i = 0; $i -lt 30; $i++) {{\n\
-           $p = Get-Process -Name 'Blitztext','blitztext' | Where-Object {{ $_.Path -like '{dst}*' }}\n\
-           if (-not $p) {{ break }}\n\
-           if ($i -ge 8) {{ $p | Stop-Process -Force }}\n\
-           Start-Sleep -Milliseconds 250\n\
-         }}\n\
-         {copy_step}\
-         Start-Process -FilePath '{dst}\\Blitztext.exe' -ArgumentList '--autostart'\n\
+    let cmd = format!(
+        "@echo off\r\n\
+         setlocal\r\n\
+         for /L %%i in (1,1,40) do (\r\n\
+           {copy_step} && goto :ok\r\n\
+           if %%i EQU 6 taskkill /F /IM Blitztext.exe >nul 2>&1\r\n\
+           ping -n 1 -w 250 127.0.0.1 >nul\r\n\
+         )\r\n\
+         :ok\r\n\
+         start \"\" \"{dst}\\Blitztext.exe\" --autostart\r\n\
          {extra_launch}\
-         Start-Sleep -Seconds 2\n\
-         Remove-Item -Path '{stage_s}' -Recurse -Force\n"
+         ping -n 3 127.0.0.1 >nul\r\n\
+         rmdir /S /Q \"{stage_s}\" >nul 2>&1\r\n"
     );
-    fs::write(&script, ps).map_err(|e| e.to_string())?;
+    fs::write(&script, cmd).map_err(|e| e.to_string())?;
 
-    Command::new("powershell.exe")
-        .args([
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-WindowStyle",
-            "Hidden",
-            "-File",
-            &script.to_string_lossy(),
-        ])
-        .creation_flags((CREATE_NO_WINDOW | DETACHED_PROCESS).0)
+    Command::new("cmd.exe")
+        .args(["/C", &script.to_string_lossy()])
+        .creation_flags(CREATE_NO_WINDOW.0)
         .spawn()
         .map_err(|e| e.to_string())?;
 
@@ -150,10 +142,6 @@ pub fn download_and_install(release: &Release, relaunch_settings: bool) -> Resul
         }
     }
     Ok(())
-}
-
-fn ps_escape(s: &str) -> String {
-    s.replace('\'', "''")
 }
 
 fn split_https_url(url: &str) -> Option<(String, String)> {
