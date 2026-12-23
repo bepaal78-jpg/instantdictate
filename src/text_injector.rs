@@ -3,12 +3,14 @@
 use crate::hotkey_manager::INJECTED;
 use std::sync::mpsc::{channel, Sender};
 use std::time::{Duration, Instant};
-use windows::core::{w, Owned, PCWSTR};
+use windows::core::{w, Interface, Owned, PCWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::Security::*;
+use windows::Win32::System::Com::*;
 use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::Memory::*;
 use windows::Win32::System::Threading::*;
+use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -34,11 +36,17 @@ impl TextInjector {
         let (tx, rx) = channel::<(String, Done)>();
         std::thread::Builder::new()
             .name("injector".into())
-            .stack_size(256 * 1024)
+            .stack_size(512 * 1024)
             .spawn(move || {
+                unsafe {
+                    let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+                }
                 let Some(owner) = owner_window() else { return };
                 while let Ok((text, done)) = rx.recv() {
                     inject(owner, &text, done);
+                }
+                unsafe {
+                    CoUninitialize();
                 }
             })
             .expect("injector thread");
@@ -93,7 +101,7 @@ fn inject(owner: HWND, text: &str, done: Done) {
     let backup = Clipboard::open(owner).map(|c| c.backup()).unwrap_or_default();
     let set = Clipboard::open(owner).is_some_and(|c| c.set_text(text));
 
-    if target_is_elevated() {
+    if target_is_elevated() || !target_accepts_text() {
         return done(InjectResult::OnClipboard);
     }
     if !set {
@@ -178,6 +186,117 @@ fn elevated(process: HANDLE) -> Option<bool> {
 }
 
 /// Windows silently drops simulated input aimed at a higher-privileged window.
+fn class_name(hwnd: HWND) -> String {
+    let mut buf = [0u16; 128];
+    let len = unsafe { GetClassNameW(hwnd, &mut buf) };
+    if len <= 0 { String::new() } else { String::from_utf16_lossy(&buf[..len as usize]) }
+}
+
+fn is_editable_class(cls: &str) -> bool {
+    let c = cls.to_ascii_lowercase();
+    c == "edit"
+        || c.starts_with("richedit")
+        || c == "scintilla"
+        || c == "consolewindowclass"
+        || c == "cascadia_hosting_window_class"
+        || c == "mintty"
+        || c == "putty"
+        || c == "alacritty"
+        || c.contains("wezterm")
+}
+
+fn is_shell_desktop(cls: &str) -> bool {
+    matches!(
+        cls,
+        "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "NotifyIconOverflowWindow"
+    )
+}
+
+fn uia_focused_is_editable() -> Option<bool> {
+    unsafe {
+        let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+        let el = uia.GetFocusedElement().ok()?;
+        let ctrl = el.CurrentControlType().ok()?;
+
+        // Check ValuePattern (read-write text inputs, combo boxes, web inputs).
+        if let Ok(vp_unk) = el.GetCurrentPattern(UIA_ValuePatternId) {
+            if let Ok(vp) = vp_unk.cast::<IUIAutomationValuePattern>() {
+                if let Ok(ro) = vp.CurrentIsReadOnly() {
+                    if !ro.as_bool() {
+                        return Some(true);
+                    }
+                    // Explicitly read-only input/value control.
+                    if ctrl == UIA_EditControlTypeId || ctrl == UIA_ComboBoxControlTypeId {
+                        return Some(false);
+                    }
+                }
+            }
+        }
+
+        // TextEditPattern is exposed by Chromium/Electron/WinUI rich editors & contenteditable.
+        if el.GetCurrentPattern(UIA_TextEditPatternId).is_ok() {
+            return Some(true);
+        }
+
+        if ctrl == UIA_EditControlTypeId {
+            return Some(true);
+        }
+
+        // ARIA roles in browsers / Electron apps (Chrome, Edge, Discord, T3 Code, VS Code).
+        if let Ok(role) = el.CurrentAriaRole() {
+            let r = role.to_string().to_ascii_lowercase();
+            if matches!(r.as_str(), "textbox" | "searchbox" | "combobox" | "spinbutton") {
+                return Some(true);
+            }
+        }
+
+        // Terminal / console controls exposed as Document/Text with keyboard focus.
+        if ctrl == UIA_DocumentControlTypeId {
+            if let Ok(cls) = el.CurrentClassName() {
+                let c = cls.to_string().to_ascii_lowercase();
+                if c.contains("term") || c.contains("console") || c.contains("editor") || c.contains("monaco") {
+                    return Some(true);
+                }
+            }
+        }
+
+        Some(false)
+    }
+}
+
+/// Checks whether the currently focused element can receive pasted text.
+/// When false (e.g. desktop, Explorer folder, static page), the transcript stays on the clipboard.
+fn target_accepts_text() -> bool {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.is_invalid() {
+            return false;
+        }
+        let fg_cls = class_name(fg);
+        if is_shell_desktop(&fg_cls) {
+            return false;
+        }
+        if is_editable_class(&fg_cls) {
+            return true;
+        }
+        let tid = GetWindowThreadProcessId(fg, None);
+        let mut gui = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        if GetGUIThreadInfo(tid, &mut gui).is_ok() {
+            if !gui.hwndCaret.is_invalid() {
+                return true;
+            }
+            if !gui.hwndFocus.is_invalid() && is_editable_class(&class_name(gui.hwndFocus)) {
+                return true;
+            }
+        }
+        if let Some(editable) = uia_focused_is_editable() {
+            return editable;
+        }
+        // Fallback when UIA is unavailable: avoid pasting into Explorer windows.
+        fg_cls != "CabinetWClass"
+    }
+}
+
 fn target_is_elevated() -> bool {
     unsafe {
         if elevated(GetCurrentProcess()) == Some(true) {
