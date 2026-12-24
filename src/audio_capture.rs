@@ -54,22 +54,42 @@ impl Meter {
     }
 }
 
-/// Exclusive Mode bypasses the Windows mic boost/AGC, so quiet (dynamic) mics
-/// arrive far below speech level. Boosts speech to about -20 dBFS, at most +30 dB,
-/// without clipping. Pure room noise (below -60 dBFS) is left alone.
+/// Noise floor and speech level in dBFS: 10th and 95th percentile of 30 ms blocks,
+/// ignoring digital silence.
+pub fn loudness(samples: &[f32]) -> (f32, f32) {
+    let mut db: Vec<f32> = samples.chunks(480).map(rms_db).filter(|d| *d > -100.0).collect();
+    if db.is_empty() {
+        return (-120.0, -120.0);
+    }
+    db.sort_by(f32::total_cmp);
+    (db[(db.len() - 1) / 10], db[(db.len() - 1) * 95 / 100])
+}
+
+/// Exclusive Mode bypasses the Windows mic boost/AGC, so laptop arrays and dynamic
+/// mics can arrive far below speech level. Boosts speech to about -20 dBFS, at most
+/// +50 dB. Very quiet input only counts as speech if it stands out from its own
+/// noise floor, so plain room noise is left alone.
 pub fn normalize(samples: &mut [f32]) {
-    let mut loud: Vec<f32> = samples.chunks(480).map(rms_db).collect();
-    if loud.is_empty() {
+    let (noise, speech) = loudness(samples);
+    if speech < -78.0 || (speech < SPEECH_DB && speech - noise < 10.0) {
         return;
     }
-    loud.sort_by(f32::total_cmp);
-    let speech = loud[(loud.len() - 1) * 95 / 100];
-    if speech < -60.0 {
-        return;
+    // Clip instead of limiting the gain by the peak: one key click must not keep speech quiet.
+    let gain = 10f32.powf((-20.0 - speech).clamp(0.0, 50.0) / 20.0);
+    samples.iter_mut().for_each(|s| *s = (*s * gain).clamp(-0.97, 0.97));
+}
+
+/// Appends the levels of one recording (numbers only, no audio) for troubleshooting.
+fn log_levels(exclusive: bool, samples: usize, noise: f32, speech: f32, after: f32) {
+    let Some(dir) = std::env::var_os("LOCALAPPDATA") else { return };
+    let path = std::path::Path::new(&dir).join("Blitztext").join("audio.log");
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let secs = samples as f32 / SAMPLE_RATE as f32;
+        let _ = std::io::Write::write_fmt(
+            &mut f,
+            format_args!("exclusive={exclusive} secs={secs:.1} noise={noise:.1} speech={speech:.1} after={after:.1}\n"),
+        );
     }
-    let peak = samples.iter().fold(0.0f32, |m, s| m.max(s.abs())).max(1e-6);
-    let gain = 10f32.powf((-20.0 - speech).clamp(0.0, 30.0) / 20.0).min(0.97 / peak).max(1.0);
-    samples.iter_mut().for_each(|s| *s *= gain);
 }
 
 /// Whisper invents sentences for silent audio, so silence never reaches it.
@@ -94,6 +114,11 @@ mod gain_tests {
         let mut noise = tone(0.0005);
         normalize(&mut noise);
         assert_eq!(noise, tone(0.0005));
+        // Very quiet laptop array: pauses, speech around -67 dBFS and one key click.
+        let mut array: Vec<f32> = [tone(0.0001), tone(0.0006)].concat();
+        array[100] = 0.5;
+        normalize(&mut array);
+        assert!(has_speech(&array) && loudness(&array).1 > -24.0);
     }
 }
 
@@ -230,7 +255,9 @@ mod win {
                     CoUninitialize();
                 }
                 level.set(0.0);
+                let (noise, speech) = loudness(&pcm);
                 normalize(&mut pcm);
+                log_levels(exclusive, pcm.len(), noise, speech, loudness(&pcm).1);
                 pcm
             })?;
             Ok(Self { ctl, wake, thread: Some(thread) })
