@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use windows::core::{w, Error, Result as WinResult, HSTRING, PCWSTR};
 use windows::Win32::Networking::WinHttp::*;
 
-const BOUNDARY: &str = "----BlitztextFormBoundary7d91c2";
+const BOUNDARY: &str = "----InstantDictateFormBoundary7d91c2";
 const RATE_LIMIT_COOLDOWN: Duration = Duration::from_secs(300);
 const INVALID_KEY_COOLDOWN: Duration = Duration::from_secs(600);
 
@@ -260,7 +260,7 @@ impl Http {
     fn open(ep: &Endpoint) -> WinResult<Self> {
         unsafe {
             let session = Handle::new(WinHttpOpen(
-                w!("Blitztext/2"),
+                w!("InstantDictate/2"),
                 WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                 PCWSTR::null(),
                 PCWSTR::null(),

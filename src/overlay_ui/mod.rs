@@ -189,14 +189,14 @@ impl Thread {
             let class = WNDCLASSW {
                 lpfnWndProc: Some(wndproc),
                 hInstance: GetModuleHandleW(None)?.into(),
-                lpszClassName: w!("BlitztextOverlay"),
+                lpszClassName: w!("InstantDictateOverlay"),
                 ..Default::default()
             };
             RegisterClassW(&class);
             let hwnd = CreateWindowExW(
                 WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP,
                 class.lpszClassName,
-                w!("Blitztext Overlay"),
+                w!("InstantDictate Overlay"),
                 WS_POPUP,
                 0,
                 0,

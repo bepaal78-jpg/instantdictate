@@ -82,7 +82,7 @@ pub fn normalize(samples: &mut [f32]) {
 /// Appends the levels of one recording (numbers only, no audio) for troubleshooting.
 fn log_levels(exclusive: bool, samples: usize, noise: f32, speech: f32, after: f32) {
     let Some(dir) = std::env::var_os("LOCALAPPDATA") else { return };
-    let path = std::path::Path::new(&dir).join("Blitztext").join("audio.log");
+    let path = std::path::Path::new(&dir).join("InstantDictate").join("audio.log");
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
         let secs = samples as f32 / SAMPLE_RATE as f32;
         let _ = std::io::Write::write_fmt(
@@ -330,7 +330,7 @@ mod win {
         Some(StreamFmt { rate: f.nSamplesPerSec, channels: f.nChannels.max(1) as usize, bits: valid_bits, is_float })
     }
 
-    /// Tries WASAPI Exclusive Mode so ONLY Blitztext receives microphone audio while
+    /// Tries WASAPI Exclusive Mode so ONLY InstantDictate receives microphone audio while
     /// all other apps (Discord, Teams, Chrome, etc.) receive silence during recording.
     unsafe fn init_exclusive(dev: &IMMDevice) -> Result<(IAudioClient, StreamFmt)> {
         let try_fmt = |wf: *const WAVEFORMATEX| -> Result<(IAudioClient, StreamFmt)> {

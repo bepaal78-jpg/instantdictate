@@ -1,4 +1,4 @@
-//! Hardware check: does Blitztext hear the mic in exclusive mode while others do not?
+//! Hardware check: does InstantDictate hear the mic in exclusive mode while others do not?
 //! `cargo run --release --example micprobe -- [device-id]`
 #[allow(dead_code)]
 #[path = "../src/audio_capture.rs"]
@@ -23,7 +23,7 @@ fn main() {
     sleep(Duration::from_secs(2));
     report("other app (opened before, expect ~1s)", other.finish());
     report("other app (opened during, expect 0s)", late.finish());
-    report("blitztext exclusive (expect ~3s)", ours.finish());
+    report("instantdictate exclusive (expect ~3s)", ours.finish());
 }
 
 #[cfg(not(windows))]

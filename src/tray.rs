@@ -32,7 +32,7 @@ pub fn add(hwnd: HWND, icon: HICON) {
     d.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     d.uCallbackMessage = WM_TRAY;
     d.hIcon = icon;
-    for (to, c) in d.szTip.iter_mut().zip("Blitztext".encode_utf16()) {
+    for (to, c) in d.szTip.iter_mut().zip("InstantDictate".encode_utf16()) {
         *to = c;
     }
     unsafe {

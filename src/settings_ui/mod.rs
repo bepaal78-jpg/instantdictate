@@ -30,7 +30,7 @@ use wry::{WebContext, WebViewBuilder};
 const WIDTH: f64 = 480.0;
 /// Fits the taller engine card; smaller screens scroll.
 const HEIGHT: f64 = 800.0;
-const TITLE: &str = "Blitztext";
+const TITLE: &str = "InstantDictate";
 const BG_LIGHT: (u8, u8, u8, u8) = (0xF4, 0xF4, 0xF6, 255);
 const BG_DARK: (u8, u8, u8, u8) = (0x16, 0x16, 0x18, 255);
 
@@ -343,9 +343,9 @@ fn captured(packed: usize) -> Value {
 
 pub fn run() {
     unsafe {
-        let _single = windows::Win32::System::Threading::CreateMutexW(None, false, w!("Local\\BlitztextSettings"));
+        let _single = windows::Win32::System::Threading::CreateMutexW(None, false, w!("Local\\InstantDictateSettings"));
         if GetLastError() == ERROR_ALREADY_EXISTS {
-            if let Ok(open) = FindWindowW(w!("BlitztextSettings"), None) {
+            if let Ok(open) = FindWindowW(w!("InstantDictateSettings"), None) {
                 let _ = ShowWindow(open, SW_RESTORE);
                 let _ = SetForegroundWindow(open);
             }
@@ -356,7 +356,7 @@ pub fn run() {
     if let Err(e) = show() {
         let text = windows::core::HSTRING::from(format!("Die Einstellungen konnten nicht geöffnet werden.\n\n{e}"));
         unsafe {
-            MessageBoxW(None, &text, w!("Blitztext"), MB_ICONERROR);
+            MessageBoxW(None, &text, w!("InstantDictate"), MB_ICONERROR);
         }
     }
 }
@@ -383,7 +383,7 @@ fn show() -> Result<(), Box<dyn std::error::Error>> {
     let bg = if initial_dark { BG_DARK } else { BG_LIGHT };
     let window = WindowBuilder::new()
         .with_title(TITLE)
-        .with_window_classname("BlitztextSettings")
+        .with_window_classname("InstantDictateSettings")
         .with_theme(Some(if initial_dark { Theme::Dark } else { Theme::Light }))
         .with_inner_size(LogicalSize::new(WIDTH, HEIGHT))
         .with_resizable(false)

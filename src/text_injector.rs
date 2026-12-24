@@ -312,7 +312,7 @@ fn target() -> Target {
 /// Window and control classes only, never titles or text: shows why detection missed a field.
 fn log_target(target: Target, window: &str) {
     let Some(dir) = std::env::var_os("LOCALAPPDATA") else { return };
-    let path = std::path::Path::new(&dir).join("Blitztext").join("target.log");
+    let path = std::path::Path::new(&dir).join("InstantDictate").join("target.log");
     let focus = unsafe {
         CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
             .and_then(|uia| uia.GetFocusedElement())

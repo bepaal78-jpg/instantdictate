@@ -18,7 +18,7 @@ use windows::Win32::System::RemoteDesktop::*;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-pub const CLASS: PCWSTR = w!("BlitztextMain");
+pub const CLASS: PCWSTR = w!("InstantDictateMain");
 const WM_EVENT: u32 = WM_APP + 1;
 // Sent by the settings process.
 pub const WM_RELOAD: u32 = WM_APP + 20;
@@ -341,7 +341,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESUL
 
 pub fn run(autostart: bool) {
     unsafe {
-        let _single = CreateMutexW(None, false, w!("Local\\BlitztextMain"));
+        let _single = CreateMutexW(None, false, w!("Local\\InstantDictateMain"));
         if GetLastError() == ERROR_ALREADY_EXISTS {
             if let (false, Ok(main)) = (autostart, FindWindowW(CLASS, None)) {
                 let _ = AllowSetForegroundWindow(ASFW_ANY);
@@ -360,7 +360,7 @@ pub fn run(autostart: bool) {
         let Ok(hwnd) = CreateWindowExW(
             WS_EX_TOOLWINDOW,
             CLASS,
-            w!("Blitztext"),
+            w!("InstantDictate"),
             WS_POPUP,
             0,
             0,

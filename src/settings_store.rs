@@ -114,7 +114,7 @@ fn parse_keys(raw: &str) -> Vec<String> {
 }
 
 fn env_dir(var: &str) -> PathBuf {
-    PathBuf::from(std::env::var_os(var).unwrap_or_default()).join("Blitztext")
+    PathBuf::from(std::env::var_os(var).unwrap_or_default()).join("InstantDictate")
 }
 
 pub fn config_path() -> PathBuf {
@@ -178,14 +178,30 @@ mod win {
     use windows::Win32::Security::Credentials::*;
     use windows::Win32::System::Registry::*;
 
-    const TARGET: PCWSTR = w!("Blitztext/GroqApiKey");
+    const TARGET: PCWSTR = w!("InstantDictate/GroqApiKey");
     const RUN_KEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
-    const RUN_NAME: PCWSTR = w!("Blitztext");
+    const RUN_NAME: PCWSTR = w!("InstantDictate");
+    const OLD_TARGET: PCWSTR = w!("Blitztext/GroqApiKey");
+    const OLD_RUN_NAME: PCWSTR = w!("Blitztext");
 
     pub fn api_keys() -> Vec<String> {
+        read_keys(TARGET)
+    }
+
+    /// Moves the key list stored under the former name; the old entry goes only after a verified copy.
+    pub fn adopt_api_keys() {
+        let old = read_keys(OLD_TARGET);
+        if !old.is_empty() && api_keys().is_empty() && set_api_keys(&old).is_ok() && api_keys() == old {
+            unsafe {
+                let _ = CredDeleteW(OLD_TARGET, CRED_TYPE_GENERIC, None);
+            }
+        }
+    }
+
+    fn read_keys(target: PCWSTR) -> Vec<String> {
         unsafe {
             let mut cred = std::ptr::null_mut();
-            if CredReadW(TARGET, CRED_TYPE_GENERIC, None, &mut cred).is_err() {
+            if CredReadW(target, CRED_TYPE_GENERIC, None, &mut cred).is_err() {
                 return Vec::new();
             }
             let c = &*cred;
@@ -268,20 +284,31 @@ mod win {
         }
     }
 
+    /// Repoints an autostart entry of the former name to `exe`.
+    pub fn adopt_autostart(exe: &std::path::Path) {
+        unsafe {
+            if RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, OLD_RUN_NAME, RRF_RT_REG_SZ, None, None, None) == ERROR_SUCCESS
+                && write_autostart(exe)
+            {
+                let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, OLD_RUN_NAME);
+            }
+        }
+    }
+
+    fn write_autostart(exe: &std::path::Path) -> bool {
+        let cmd = HSTRING::from(format!("\"{}\" --autostart", exe.display()));
+        let bytes = (cmd.len() as u32 + 1) * 2;
+        unsafe {
+            RegSetKeyValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_NAME, REG_SZ.0, Some(cmd.as_ptr() as *const _), bytes)
+                == ERROR_SUCCESS
+        }
+    }
+
     pub fn set_autostart(on: bool) {
         unsafe {
             if on {
                 let Ok(exe) = std::env::current_exe() else { return };
-                let cmd = HSTRING::from(format!("\"{}\" --autostart", exe.display()));
-                let bytes = (cmd.len() as u32 + 1) * 2;
-                let _ = RegSetKeyValueW(
-                    HKEY_CURRENT_USER,
-                    RUN_KEY,
-                    RUN_NAME,
-                    REG_SZ.0,
-                    Some(cmd.as_ptr() as *const _),
-                    bytes,
-                );
+                write_autostart(&exe);
             } else {
                 let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_NAME);
             }
@@ -295,7 +322,7 @@ mod tests {
 
     #[test]
     fn roundtrip_partial_and_broken_files() {
-        let path = std::env::temp_dir().join(format!("blitztext-test-{}", std::process::id())).join("c.json");
+        let path = std::env::temp_dir().join(format!("instantdictate-test-{}", std::process::id())).join("c.json");
         let s = Settings { language: "de".into(), mode: Mode::Toggle, ..Default::default() };
         s.save_to(&path).unwrap();
         assert_eq!(Settings::load_from(&path), s);

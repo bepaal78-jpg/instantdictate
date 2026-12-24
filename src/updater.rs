@@ -13,7 +13,7 @@ use windows::Win32::Networking::WinHttp::*;
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_CLOSE};
 
-pub const REPO: &str = "bepaal78-jpg/blitztext";
+pub const REPO: &str = "bepaal78-jpg/instantdictate";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,8 +67,8 @@ pub fn check_latest() -> Result<Option<Release>, String> {
             n.eq_ignore_ascii_case(name).then(|| (n.to_string(), url.to_string()))
         })
     };
-    let (asset, url) = pick("Blitztext-win64.zip")
-        .or_else(|| pick("Blitztext.exe"))
+    let (asset, url) = pick("InstantDictate-win64.zip")
+        .or_else(|| pick("InstantDictate.exe"))
         .ok_or("Kein Windows-Paket im Release")?;
     Ok(Some(Release {
         version: tag.trim_start_matches(['v', 'V']).to_string(),
@@ -77,10 +77,12 @@ pub fn check_latest() -> Result<Option<Release>, String> {
     }))
 }
 
-/// Downloads the release asset and launches a hidden swap script that restarts Blitztext.
+/// Downloads the release asset and launches a hidden swap script that restarts InstantDictate.
 pub fn download_and_install(release: &Release, relaunch_settings: bool) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let install_dir = exe.parent().ok_or("Installationsordner nicht gefunden")?;
+    // Swap whatever this process is called, so a renamed exe keeps updating.
+    let name = exe.file_name().ok_or("Dateiname nicht gefunden")?.to_string_lossy().into_owned();
     let stage = local_dir().join("update");
     let _ = fs::remove_dir_all(&stage);
     fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
@@ -106,10 +108,10 @@ pub fn download_and_install(release: &Release, relaunch_settings: bool) -> Resul
              xcopy /E /Y /I /Q \"{stage_s}\\extracted\\*\" \"{dst}\\\" >nul 2>&1"
         )
     } else {
-        format!("copy /Y \"{src}\" \"{dst}\\Blitztext.exe\" >nul 2>&1")
+        format!("copy /Y \"{src}\" \"{dst}\\{name}\" >nul 2>&1")
     };
     let extra_launch = if relaunch_settings {
-        format!("start \"\" \"{dst}\\Blitztext.exe\" --settings\r\n")
+        format!("start \"\" \"{dst}\\{name}\" --settings\r\n")
     } else {
         String::new()
     };
@@ -118,11 +120,11 @@ pub fn download_and_install(release: &Release, relaunch_settings: bool) -> Resul
          setlocal\r\n\
          for /L %%i in (1,1,40) do (\r\n\
            {copy_step} && goto :ok\r\n\
-           if %%i EQU 6 taskkill /F /IM Blitztext.exe >nul 2>&1\r\n\
+           if %%i EQU 6 taskkill /F /IM \"{name}\" >nul 2>&1\r\n\
            ping -n 1 -w 250 127.0.0.1 >nul\r\n\
          )\r\n\
          :ok\r\n\
-         start \"\" \"{dst}\\Blitztext.exe\" --autostart\r\n\
+         start \"\" \"{dst}\\{name}\" --autostart\r\n\
          {extra_launch}\
          ping -n 3 127.0.0.1 >nul\r\n\
          rmdir /S /Q \"{stage_s}\" >nul 2>&1\r\n"
@@ -135,7 +137,7 @@ pub fn download_and_install(release: &Release, relaunch_settings: bool) -> Resul
         .spawn()
         .map_err(|e| e.to_string())?;
 
-    // Ask the running main process to close cleanly so Blitztext.exe unlocks immediately.
+    // Ask the running main process to close cleanly so InstantDictate.exe unlocks immediately.
     unsafe {
         if let Ok(h) = FindWindowW(app::CLASS, None) {
             let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
@@ -166,7 +168,7 @@ impl Drop for Handle {
 
 fn https_get(host: &str, path: &str, extra_headers: &str) -> WinResult<(u32, Vec<u8>)> {
     unsafe {
-        let ua = HSTRING::from(format!("Blitztext/{VERSION}"));
+        let ua = HSTRING::from(format!("InstantDictate/{VERSION}"));
         let session = Handle::new(WinHttpOpen(
             PCWSTR(ua.as_ptr()),
             WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
@@ -240,10 +242,10 @@ mod tests {
     #[test]
     fn splits_https_urls() {
         assert_eq!(
-            split_https_url("https://github.com/bepaal78-jpg/blitztext/releases/download/v2.1.0/Blitztext-win64.zip"),
+            split_https_url("https://github.com/bepaal78-jpg/instantdictate/releases/download/v2.1.0/InstantDictate-win64.zip"),
             Some((
                 "github.com".into(),
-                "/bepaal78-jpg/blitztext/releases/download/v2.1.0/Blitztext-win64.zip".into()
+                "/bepaal78-jpg/instantdictate/releases/download/v2.1.0/InstantDictate-win64.zip".into()
             ))
         );
         assert_eq!(split_https_url("http://example.com/a"), None);

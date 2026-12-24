@@ -6,4 +6,4 @@ call "%VS%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
 set "VULKAN_SDK=%~2"
 set "PATH=%VS%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;%VS%\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja;%~2\Bin;%PATH%"
 cmake -G Ninja -S "%~dp0..\sidecar" -B "%~3" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DWHISPER_DIR="%~1" || exit /b 1
-cmake --build "%~3" --target blitztext-whisper ggml-vulkan ggml-cpu-haswell ggml-cpu-x64 -j 8 || cmake --build "%~3" -j 8 || exit /b 1
+cmake --build "%~3" --target instantdictate-whisper ggml-vulkan ggml-cpu-haswell ggml-cpu-x64 -j 8 || cmake --build "%~3" -j 8 || exit /b 1

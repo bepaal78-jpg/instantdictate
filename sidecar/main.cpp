@@ -1,6 +1,6 @@
 // On-demand whisper.cpp sidecar. Lives for exactly one dictation.
 //
-//   blitztext-whisper.exe <model.bin> <language|auto>
+//   instantdictate-whisper.exe <model.bin> <language|auto>
 //
 // stdin : u32 sample count, then that many f32 samples (16 kHz mono)
 // stdout: frames of  u8 tag, u32 length, payload

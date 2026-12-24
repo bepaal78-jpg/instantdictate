@@ -76,7 +76,12 @@ impl LocalWhisper {
             .and_then(|p| p.parent().map(|d| d.join("whisper")))
             .ok_or(TranscribeError::Failed)?;
         let job = Arc::new(Job::new().map_err(|_| TranscribeError::Failed)?);
-        let child = Command::new(dir.join("blitztext-whisper.exe"))
+        // An install that could not be renamed still has the former sidecar name.
+        let mut sidecar = dir.join("instantdictate-whisper.exe");
+        if !sidecar.is_file() {
+            sidecar = dir.join("blitztext-whisper.exe");
+        }
+        let child = Command::new(sidecar)
             .arg(&self.model)
             .arg(&self.language)
             .current_dir(&dir)
@@ -150,13 +155,13 @@ mod tests {
     use super::*;
     use std::time::{Duration, Instant};
 
-    /// Needs the sidecar in `whisper\` next to the test binary, `BLITZTEXT_MODEL`
-    /// and `BLITZTEXT_WAV` (16 kHz mono PCM16, 46-byte header at most).
+    /// Needs the sidecar in `whisper\` next to the test binary, `INSTANTDICTATE_MODEL`
+    /// and `INSTANTDICTATE_WAV` (16 kHz mono PCM16, 46-byte header at most).
     #[test]
     #[ignore]
     fn transcribes_with_prewarmed_sidecar_and_cancels() {
-        let model = PathBuf::from(std::env::var("BLITZTEXT_MODEL").unwrap());
-        let wav = std::fs::read(std::env::var("BLITZTEXT_WAV").unwrap()).unwrap();
+        let model = PathBuf::from(std::env::var("INSTANTDICTATE_MODEL").unwrap());
+        let wav = std::fs::read(std::env::var("INSTANTDICTATE_WAV").unwrap()).unwrap();
         let pcm: Vec<f32> = wav[46..].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect();
 
         for language in ["de", "auto"] {
