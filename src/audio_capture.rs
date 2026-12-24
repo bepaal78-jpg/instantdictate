@@ -28,9 +28,30 @@ fn rms_db(samples: &[f32]) -> f32 {
     10.0 * (sum / samples.len().max(1) as f32).max(1e-12).log10()
 }
 
-/// Maps loudness to bar height: -50 dBFS is silence, -14 dBFS is loud speech.
-pub fn level_from(samples: &[f32]) -> f32 {
-    ((rms_db(samples) + 50.0) / 36.0).clamp(0.0, 1.0)
+/// Auto-ranging level meter: bar height follows the speaker's own voice, so a
+/// quiet laptop mic fills the bars just like a loud headset.
+pub struct Meter {
+    floor: f32,
+    ceil: f32,
+}
+
+impl Meter {
+    pub fn new() -> Self {
+        Self { floor: -60.0, ceil: -36.0 }
+    }
+
+    /// `dt` is the time since the previous call in seconds.
+    pub fn level(&mut self, samples: &[f32], dt: f32) -> f32 {
+        let db = rms_db(samples);
+        if db < -90.0 {
+            return 0.0; // empty or digital silence
+        }
+        // Floor follows the pauses, ceiling follows the speech; both drift back slowly.
+        self.floor = db.min(self.floor + 3.0 * dt).clamp(-72.0, -50.0);
+        self.ceil = db.max(self.ceil - 4.0 * dt).clamp(-36.0, -10.0);
+        let gate = self.floor + 6.0;
+        ((db - gate) / (self.ceil - gate)).clamp(0.0, 1.0).powf(0.6)
+    }
 }
 
 /// Exclusive Mode bypasses the Windows mic boost/AGC, so quiet (dynamic) mics
@@ -465,14 +486,17 @@ mod win {
 
         let mut stop_at: Option<Instant> = None;
         let mut limit_sent = false;
+        let mut meter = Meter::new();
+        let mut metered = Instant::now();
         let result = loop {
             WaitForSingleObject(event, 50);
             if let Err(e) = drain(&capture, fmt, &mut resampler, &mut scratch, pcm) {
                 break Err(e);
             }
             let window = &pcm[pcm.len().saturating_sub(SAMPLE_RATE as usize * 24 / 1000)..];
-            let meter: Vec<f32> = window.iter().map(|s| s * meter_gain).collect();
-            level.set(if meter.is_empty() { 0.0 } else { level_from(&meter) });
+            let boosted: Vec<f32> = window.iter().map(|s| s * meter_gain).collect();
+            level.set(meter.level(&boosted, metered.elapsed().as_secs_f32()));
+            metered = Instant::now();
 
             match ctl.load(Ordering::Acquire) {
                 DISCARD => break Ok(()),
@@ -585,10 +609,12 @@ mod tests {
 
     #[test]
     fn level_and_speech_gate() {
-        assert_eq!(level_from(&[0.0; 400]), 0.0);
-        assert!(level_from(&tone(0.5)) > 0.95);
-        let mid = level_from(&tone(0.03));
-        assert!(mid > 0.3 && mid < 0.7, "{mid}");
+        let level = |s: &[f32]| Meter::new().level(s, 0.0);
+        assert_eq!(level(&[0.0; 400]), 0.0);
+        assert_eq!(level(&tone(0.0008)), 0.0); // room noise
+        assert!(level(&tone(0.5)) > 0.95);
+        assert!(level(&tone(0.03)) > 0.75, "normal speech must fill the bars");
+        assert!(level(&tone(0.006)) > 0.45, "quiet laptop mic must be visible");
         assert!(!has_speech(&[0.0; 16_000]));
         assert!(!has_speech(&tone(0.001)));
         assert!(has_speech(&tone(0.02)));

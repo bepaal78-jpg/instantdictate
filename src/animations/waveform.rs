@@ -51,7 +51,7 @@ impl Waveform {
             let hump = (std::f32::consts::PI * (x + 0.5) / 9.1 + self.t * 0.9).sin().abs();
             let taper = 1.0 - 0.75 * (dist / mid).powi(6);
             let grain = 0.86 + 0.14 * (self.t * (3.1 + (x * 1.7).sin()) + x * 2.4).sin();
-            let target = level * (0.22 + 0.78 * hump.powf(1.3)) * taper * grain;
+            let target = level * (0.4 + 0.6 * hump.powf(1.3)) * taper * grain;
             self.heights[i] += (target - self.heights[i]) * smooth;
         }
     }
