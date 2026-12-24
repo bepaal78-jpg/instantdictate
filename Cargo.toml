@@ -1,6 +1,6 @@
 [package]
 name = "blitztext"
-version = "2.2.5"
+version = "2.2.6"
 edition = "2021"
 description = "Schlanke Voice-to-Text-App für Windows"
 

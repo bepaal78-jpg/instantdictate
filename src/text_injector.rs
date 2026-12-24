@@ -101,7 +101,8 @@ fn inject(owner: HWND, text: &str, done: Done) {
     let backup = Clipboard::open(owner).map(|c| c.backup()).unwrap_or_default();
     let set = Clipboard::open(owner).is_some_and(|c| c.set_text(text));
 
-    if target_is_elevated() || !target_accepts_text() {
+    let target = if target_is_elevated() { Target::None } else { target() };
+    if target == Target::None {
         return done(InjectResult::OnClipboard);
     }
     if !set {
@@ -112,6 +113,10 @@ fn inject(owner: HWND, text: &str, done: Done) {
     let ours = unsafe { GetClipboardSequenceNumber() };
     send_keys(&[(VK_LCONTROL.0, true), (0x56, true), (0x56, false), (VK_LCONTROL.0, false)]);
     done(InjectResult::Inserted);
+    // No proven text field: the paste may have gone nowhere, so keep the text on the clipboard.
+    if target == Target::Unsure {
+        return;
+    }
 
     wait(RESTORE_DELAY);
     // Never overwrite something the user copied in the meantime.
@@ -264,36 +269,62 @@ fn uia_focused_is_editable() -> Option<bool> {
     }
 }
 
-/// Checks whether the currently focused element can receive pasted text.
-/// When false (e.g. desktop, Explorer folder, static page), the transcript stays on the clipboard.
-fn target_accepts_text() -> bool {
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Target {
+    /// A text field for certain: paste and restore the clipboard.
+    Field,
+    /// Many apps do not report their fields: paste anyway and keep the text.
+    Unsure,
+    /// Certainly nothing to type into: clipboard only.
+    None,
+}
+
+fn target() -> Target {
     unsafe {
         let fg = GetForegroundWindow();
         if fg.is_invalid() {
-            return false;
+            return Target::None;
         }
         let fg_cls = class_name(fg);
-        if is_shell_desktop(&fg_cls) {
-            return false;
-        }
         if is_editable_class(&fg_cls) {
-            return true;
+            return Target::Field;
         }
         let tid = GetWindowThreadProcessId(fg, None);
         let mut gui = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
         if GetGUIThreadInfo(tid, &mut gui).is_ok() {
             if !gui.hwndCaret.is_invalid() {
-                return true;
+                return Target::Field;
             }
             if !gui.hwndFocus.is_invalid() && is_editable_class(&class_name(gui.hwndFocus)) {
-                return true;
+                return Target::Field;
             }
         }
-        if let Some(editable) = uia_focused_is_editable() {
-            return editable;
+        if uia_focused_is_editable() == Some(true) {
+            return Target::Field;
         }
-        // Fallback when UIA is unavailable: avoid pasting into Explorer windows.
-        fg_cls != "CabinetWClass"
+        // Explorer and the desktop report their search and rename boxes above.
+        let target = if is_shell_desktop(&fg_cls) || fg_cls == "CabinetWClass" { Target::None } else { Target::Unsure };
+        log_target(target, &fg_cls);
+        target
+    }
+}
+
+/// Window and control classes only, never titles or text: shows why detection missed a field.
+fn log_target(target: Target, window: &str) {
+    let Some(dir) = std::env::var_os("LOCALAPPDATA") else { return };
+    let path = std::path::Path::new(&dir).join("Blitztext").join("target.log");
+    let focus = unsafe {
+        CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+            .and_then(|uia| uia.GetFocusedElement())
+            .map(|el| {
+                let ctrl = el.CurrentControlType().map(|c| c.0).unwrap_or_default();
+                let class = el.CurrentClassName().map(|c| c.to_string()).unwrap_or_default();
+                format!("type={ctrl} class={class}")
+            })
+            .unwrap_or_else(|_| "unavailable".into())
+    };
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = std::io::Write::write_fmt(&mut f, format_args!("{target:?} window={window} {focus}\n"));
     }
 }
 
