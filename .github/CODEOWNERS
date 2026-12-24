@@ -1,0 +1,3 @@
+# Require maintainer review for CI workflows and security policies
+/.github/workflows/ @bepaal78-jpg
+/SECURITY.md @bepaal78-jpg

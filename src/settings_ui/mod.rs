@@ -115,14 +115,14 @@ fn check_updates(proxy: Proxy) {
                 "kind": "update",
                 "available": true,
                 "version": ver,
-                "text": format!("v{ver} verfügbar"),
+                "text": format!("v{ver} available"),
             })));
         }
         Ok(None) => {
             let _ = proxy.send_event(Msg::ToPage(json!({
                 "kind": "update",
                 "available": false,
-                "text": "Aktuell",
+                "text": "Up to date",
             })));
         }
         Err(e) => {
@@ -144,7 +144,7 @@ fn install_update(proxy: Proxy) {
             let _ = proxy.send_event(Msg::ToPage(json!({
                 "kind": "update",
                 "available": false,
-                "text": "Wird installiert …",
+                "text": "Installing…",
             })));
             std::thread::sleep(std::time::Duration::from_millis(250));
             std::process::exit(0);
@@ -168,12 +168,12 @@ fn check_keys(new: Option<String>, proxy: Proxy) {
             let rejected = matches!(result, Err(TranscribeError::InvalidApiKey));
             let stored = if !rejected { add_api_key(&key).is_ok() } else { true };
             let text = match result {
-                _ if !stored => "Speichern fehlgeschlagen".to_string(),
-                Ok(()) => "Schlüssel hinzugefügt".to_string(),
-                Err(TranscribeError::InvalidApiKey) => "Schlüssel ungültig".to_string(),
-                Err(TranscribeError::RateLimited) => "Gespeichert (Limit aktiv)".to_string(),
-                Err(TranscribeError::Offline | TranscribeError::TimedOut) => "Gespeichert (offline)".to_string(),
-                Err(_) => "Fehler".to_string(),
+                _ if !stored => "Failed to save".to_string(),
+                Ok(()) => "Key added".to_string(),
+                Err(TranscribeError::InvalidApiKey) => "Invalid key".to_string(),
+                Err(TranscribeError::RateLimited) => "Saved (rate limited)".to_string(),
+                Err(TranscribeError::Offline | TranscribeError::TimedOut) => "Saved (offline)".to_string(),
+                Err(_) => "Error".to_string(),
             };
             let ok = stored && !rejected;
             let _ = proxy.send_event(Msg::ToPage(json!({
@@ -189,7 +189,7 @@ fn check_keys(new: Option<String>, proxy: Proxy) {
             let _ = proxy.send_event(Msg::ToPage(json!({
                 "kind": "status",
                 "ok": false,
-                "text": "Kein Schlüssel",
+                "text": "No API key",
                 "keys": Vec::<String>::new(),
             })));
             return;
@@ -209,25 +209,25 @@ fn check_keys(new: Option<String>, proxy: Proxy) {
         }
         let total = keys.len();
         let text = if offline > 0 {
-            "Keine Verbindung".to_string()
+            "No connection".to_string()
         } else if total == 1 {
             if ok_count == 1 {
-                "Verbunden".to_string()
+                "Connected".to_string()
             } else if limited == 1 {
-                "Limit erreicht".to_string()
+                "Rate limited".to_string()
             } else if invalid == 1 {
-                "Schlüssel ungültig".to_string()
+                "Invalid key".to_string()
             } else {
-                "Fehler".to_string()
+                "Error".to_string()
             }
         } else if ok_count == total {
-            format!("{ok_count} / {total} verbunden")
+            format!("{ok_count} / {total} connected")
         } else if ok_count > 0 {
-            format!("{ok_count} / {total} aktiv")
+            format!("{ok_count} / {total} active")
         } else if limited > 0 {
-            format!("Alle {total} am Limit")
+            format!("All {total} rate limited")
         } else {
-            "Schlüssel ungültig".to_string()
+            "Invalid key".to_string()
         };
         let _ = proxy.send_event(Msg::ToPage(json!({
             "kind": "status",
@@ -243,8 +243,8 @@ fn pick_model(owner: isize, proxy: Proxy) {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let picked = || -> windows::core::Result<String> {
             let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-            dialog.SetTitle(w!("Whisper-Modell wählen"))?;
-            dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("whisper.cpp-Modell (*.bin)"), pszSpec: w!("*.bin") }])?;
+            dialog.SetTitle(w!("Choose Whisper model"))?;
+            dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("whisper.cpp model (*.bin)"), pszSpec: w!("*.bin") }])?;
             let models = windows::core::HSTRING::from(local_dir().join("models").as_os_str());
             if let Ok(folder) = SHCreateItemFromParsingName::<_, _, IShellItem>(&models, None) {
                 dialog.SetDefaultFolder(&folder)?;
@@ -273,8 +273,9 @@ fn read_clipboard_text(hwnd: isize) -> Option<String> {
             if ptr.is_null() {
                 return None;
             }
+            let max_units = (GlobalSize(HGLOBAL(h.0)) / 2).min(4096);
             let mut len = 0usize;
-            while len < 4096 && *ptr.add(len) != 0 {
+            while len < max_units && *ptr.add(len) != 0 {
                 len += 1;
             }
             let s = String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len));
@@ -354,7 +355,7 @@ pub fn run() {
         std::mem::forget(_single);
     }
     if let Err(e) = show() {
-        let text = windows::core::HSTRING::from(format!("Die Einstellungen konnten nicht geöffnet werden.\n\n{e}"));
+        let text = windows::core::HSTRING::from(format!("Could not open settings.\n\n{e}"));
         unsafe {
             MessageBoxW(None, &text, w!("InstantDictate"), MB_ICONERROR);
         }
@@ -414,6 +415,8 @@ fn show() -> Result<(), Box<dyn std::error::Error>> {
         .with_html(page())
         .with_clipboard(true)
         .with_devtools(false)
+        .with_navigation_handler(|uri| uri == "about:blank" || uri.starts_with("data:"))
+        .with_new_window_req_handler(|_| false)
         .with_ipc_handler(move |r| {
             let _ = ipc.send_event(Msg::Ipc(r.into_body()));
         })

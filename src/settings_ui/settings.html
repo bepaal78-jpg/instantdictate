@@ -1,10 +1,11 @@
 <!DOCTYPE html>
 
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
-<title>InstantDictate Einstellungen</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; img-src data:;"/>
+<title>InstantDictate Settings</title>
 <style>@font-face { font-family: Inter; font-weight: 400 600; src: url(data:font/woff2;base64,{{INTER}}) format("woff2") }
 *, *::before, *::after {
     box-sizing: border-box;
@@ -341,24 +342,25 @@ select option {
 </head>
 <body>
 <main class="container">
-<section aria-labelledby="group-transkription" class="group">
-<h2 class="group-title" id="group-transkription">Transkription</h2>
-<div aria-label="Transkriptionsmodus" class="segmented full" role="tablist">
+<section aria-labelledby="group-transcription" class="group">
+<h2 class="group-title" id="group-transcription">Transcription</h2>
+<div aria-label="Transcription mode" class="segmented full" role="tablist">
 <button aria-selected="true" class="seg-btn active" data-engine="groq" role="tab" type="button">Groq API</button>
-<button aria-selected="false" class="seg-btn" data-engine="local" role="tab" type="button">Lokal</button>
+<button aria-selected="false" class="seg-btn" data-engine="local" role="tab" type="button">Local</button>
 </div>
 <div class="card" id="card-groq">
 <div class="row">
-<label class="row-label" for="api-key">API-Schlüssel</label>
+<label class="row-label" for="api-key">API Key</label>
 <div class="row-control">
-<input class="input input-api" id="api-key" placeholder="gsk_… einfügen" type="password"/>
-<button class="btn" id="save-key" type="button">Hinzufügen</button>
+<input class="input input-api" id="api-key" placeholder="Paste gsk_…" type="password"/>
+<button class="btn" id="save-key" type="button">Add</button>
 </div>
 </div>
+<div class="note-row">Stored in Windows Credential Manager. Create a free key at console.groq.com.</div>
 <div class="key-list" id="key-list" hidden></div>
-<div class="note-row" id="key-note" hidden>Wechselt bei Limit (429) automatisch zum nächsten Schlüssel.</div>
+<div class="note-row" id="key-note" hidden>Automatically rotates to the next key on rate limit (429).</div>
 <div class="row">
-<label class="row-label" for="groq-model">Modell</label>
+<label class="row-label" for="groq-model">Model</label>
 <div class="row-control">
 <select class="select" id="groq-model">
 <option selected="">whisper-large-v3-turbo</option>
@@ -367,23 +369,23 @@ select option {
 </div>
 </div>
 <div class="row">
-<button class="btn" id="test" type="button">Verbindung testen</button>
+<button class="btn" id="test" type="button">Test connection</button>
 <span class="status-connected" id="status" role="status"></span>
 </div>
 </div>
 <div class="card" id="card-local" hidden>
 <div class="row">
-<label class="row-label" for="local-model">Modelldatei</label>
+<label class="row-label" for="local-model">Model file</label>
 <div class="row-control">
-<input class="input input-path" id="local-model" readonly="" type="text" placeholder="Kein Modell gewählt"/>
-<button class="btn" id="pick-model" type="button">Auswählen</button>
+<input class="input input-path" id="local-model" readonly="" type="text" placeholder="No model selected"/>
+<button class="btn" id="pick-model" type="button">Browse</button>
 </div>
 </div>
-<div class="note-row">Audio bleibt auf diesem Gerät.</div>
+<div class="note-row">Audio stays on this device. Supports whisper.cpp GGML *.bin models.</div>
 </div>
 <div class="card">
 <div class="row">
-<label class="row-label" for="language">Sprache</label>
+<label class="row-label" for="language">Language</label>
 <div class="row-control">
 <select class="select" id="language"></select>
 </div>
@@ -394,7 +396,7 @@ select option {
 <h2 class="group-title" id="group-animation">Animation</h2>
 <div class="card">
 <div class="row">
-<label class="row-label" for="anim-style">Stil</label>
+<label class="row-label" for="anim-style">Style</label>
 <div class="row-control">
 <select class="select" id="anim-style">
 <option value="DynamicIsland">Dynamic Island Morph</option>
@@ -404,49 +406,49 @@ select option {
 <option value="OrbitalPulse">Orbital Pulse</option>
 <option value="MagneticSnap">Magnetic Snap</option>
 </select>
-<button class="btn" id="preview" type="button">Vorschau testen</button>
+<button class="btn" id="preview" type="button">Preview</button>
 </div>
 </div>
 <div class="row">
 <span class="row-label">Position</span>
 <div class="row-control">
-<div aria-label="Overlay-Position" class="segmented small" role="tablist">
-<button aria-selected="true" class="seg-btn active" data-position="bottom" role="tab" type="button">Unten</button>
-<button aria-selected="false" class="seg-btn" data-position="top" role="tab" type="button">Oben</button>
-<button aria-selected="false" class="seg-btn" data-position="right" role="tab" type="button">Rechts</button>
+<div aria-label="Overlay position" class="segmented small" role="tablist">
+<button aria-selected="true" class="seg-btn active" data-position="bottom" role="tab" type="button">Bottom</button>
+<button aria-selected="false" class="seg-btn" data-position="top" role="tab" type="button">Top</button>
+<button aria-selected="false" class="seg-btn" data-position="right" role="tab" type="button">Right</button>
 </div>
 </div>
 </div>
 </div>
 </section>
-<section aria-labelledby="group-aufnahme" class="group">
-<h2 class="group-title" id="group-aufnahme">Aufnahme</h2>
+<section aria-labelledby="group-recording" class="group">
+<h2 class="group-title" id="group-recording">Recording</h2>
 <div class="card">
 <div class="row">
-<span class="row-label">Tastenkürzel</span>
+<span class="row-label">Hotkey</span>
 <div class="row-control">
 <span class="keycaps" id="hotkey"></span>
-<button class="btn" id="change-hotkey" type="button">Ändern</button>
+<button class="btn" id="change-hotkey" type="button">Change</button>
 </div>
 </div>
 <div class="row">
-<span class="row-label">Modus</span>
+<span class="row-label">Mode</span>
 <div class="row-control">
-<div aria-label="Aufnahmemodus" class="segmented small" role="tablist">
-<button aria-selected="true" class="seg-btn active" data-mode="hold" role="tab" type="button">Halten</button>
-<button aria-selected="false" class="seg-btn" data-mode="toggle" role="tab" type="button">Umschalten</button>
+<div aria-label="Recording mode" class="segmented small" role="tablist">
+<button aria-selected="true" class="seg-btn active" data-mode="hold" role="tab" type="button">Hold</button>
+<button aria-selected="false" class="seg-btn" data-mode="toggle" role="tab" type="button">Toggle</button>
 </div>
 </div>
 </div>
-<div class="note-row">Doppelklick im Halten-Modus rastet freihändig ein.</div>
+<div class="note-row">Double-tap in Hold mode locks hands-free recording. Press Esc to cancel.</div>
 <div class="row">
-<label class="row-label" for="mic">Mikrofon</label>
+<label class="row-label" for="mic">Microphone</label>
 <div class="row-control">
 <select class="select" id="mic"></select>
 </div>
 </div>
 <div class="row">
-<label class="row-label" for="mute-output">Windows-Ton bei Aufnahme muten</label>
+<label class="row-label" for="mute-output">Mute system audio while recording</label>
 <div class="row-control">
 <label class="toggle">
 <input id="mute-output" type="checkbox"/>
@@ -455,7 +457,7 @@ select option {
 </div>
 </div>
 <div class="row">
-<label class="row-label" for="auto-mute-mic">Mikrofon exklusiv (andere Apps stumm)</label>
+<label class="row-label" for="auto-mute-mic">Exclusive microphone (mute other apps)</label>
 <div class="row-control">
 <label class="toggle">
 <input id="auto-mute-mic" type="checkbox"/>
@@ -469,17 +471,17 @@ select option {
 <h2 class="group-title" id="group-system">System</h2>
 <div class="card">
 <div class="row">
-<span class="row-label">Darstellung</span>
+<span class="row-label">Appearance</span>
 <div class="row-control">
-<div aria-label="Farbschema" class="segmented small" role="tablist">
-<button aria-selected="true" class="seg-btn active" data-theme="light" role="tab" type="button">Hell</button>
-<button aria-selected="false" class="seg-btn" data-theme="dark" role="tab" type="button">Dunkel</button>
+<div aria-label="Color theme" class="segmented small" role="tablist">
+<button aria-selected="true" class="seg-btn active" data-theme="light" role="tab" type="button">Light</button>
+<button aria-selected="false" class="seg-btn" data-theme="dark" role="tab" type="button">Dark</button>
 <button aria-selected="false" class="seg-btn" data-theme="system" role="tab" type="button">System</button>
 </div>
 </div>
 </div>
 <div class="row">
-<label class="row-label" for="autostart">Mit Windows starten</label>
+<label class="row-label" for="autostart">Start with Windows</label>
 <div class="row-control">
 <label class="toggle">
 <input id="autostart" type="checkbox"/>
@@ -488,7 +490,7 @@ select option {
 </div>
 </div>
 <div class="row">
-<label class="row-label" for="auto-update">Automatisch aktualisieren</label>
+<label class="row-label" for="auto-update">Automatic updates</label>
 <div class="row-control">
 <label class="toggle">
 <input id="auto-update" type="checkbox"/>
@@ -500,7 +502,7 @@ select option {
 <span class="row-label" id="version-label">Version</span>
 <div class="row-control">
 <span class="status-connected" id="update-status" role="status"></span>
-<button class="btn" id="check-update" type="button">Updates prüfen</button>
+<button class="btn" id="check-update" type="button">Check for updates</button>
 </div>
 </div>
 </div>

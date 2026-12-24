@@ -221,6 +221,10 @@ fn uia_focused_is_editable() -> Option<bool> {
     unsafe {
         let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
         let el = uia.GetFocusedElement().ok()?;
+        // Never auto-paste dictated text into password fields.
+        if el.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(false) {
+            return Some(false);
+        }
         let ctrl = el.CurrentControlType().ok()?;
 
         // Check ValuePattern (read-write text inputs, combo boxes, web inputs).
@@ -303,9 +307,26 @@ fn target() -> Target {
             return Target::Field;
         }
         // Explorer and the desktop report their search and rename boxes above.
-        let target = if is_shell_desktop(&fg_cls) || fg_cls == "CabinetWClass" { Target::None } else { Target::Unsure };
+        // Password fields also return Some(false) — do not auto-paste into them.
+        let target = if is_shell_desktop(&fg_cls) || fg_cls == "CabinetWClass" {
+            Target::None
+        } else if uia_focused_is_password() {
+            Target::None
+        } else {
+            Target::Unsure
+        };
         log_target(target, &fg_cls);
         target
+    }
+}
+
+fn uia_focused_is_password() -> bool {
+    unsafe {
+        CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+            .and_then(|uia| uia.GetFocusedElement())
+            .and_then(|el| el.CurrentIsPassword())
+            .map(|b| b.as_bool())
+            .unwrap_or(false)
     }
 }
 
@@ -337,7 +358,7 @@ fn target_is_elevated() -> bool {
         GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
         match OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
             Ok(p) => elevated(*Owned::new(p)).unwrap_or(true),
-            Err(_) => false,
+            Err(_) => true,
         }
     }
 }
@@ -384,10 +405,10 @@ impl Clipboard {
                 let Ok(h) = GetClipboardData(format) else { continue };
                 let mem = HGLOBAL(h.0);
                 let size = GlobalSize(mem);
-                total += size;
-                if size == 0 || total > MAX_BACKUP {
+                if size == 0 || total.saturating_add(size) > MAX_BACKUP {
                     continue;
                 }
+                total += size;
                 let p = GlobalLock(mem);
                 if !p.is_null() {
                     out.push((format, std::slice::from_raw_parts(p as *const u8, size).to_vec()));

@@ -1,21 +1,26 @@
 name: Release
 
-# Releases are built on the developer's own Windows machine. This workflow only runs when started by hand on a tag.
+# Releases are normally built on the developer's Windows PC.
+# This workflow runs only when manually dispatched on a tag.
 on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-windows:
     runs-on: windows-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Run unit tests
         run: cargo test
@@ -23,17 +28,24 @@ jobs:
       - name: Build release binary
         run: cargo build --release
 
-      - name: Prepare asset
+      - name: Prepare assets and SHA-256 checksums
         shell: pwsh
         run: |
-          Copy-Item target\release\instantdictate.exe InstantDictate.exe
-          # Installs from before the rename only look for this asset name.
-          Copy-Item target\release\instantdictate.exe Blitztext.exe
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          Copy-Item target\release\instantdictate.exe release-assets\InstantDictate.exe
+          $hash = (Get-FileHash release-assets\InstantDictate.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  InstantDictate.exe" | Set-Content -Path release-assets\SHA256SUMS.txt -Encoding ascii
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: release-assets/*
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          gh release create "${{ github.ref_name }}" InstantDictate.exe Blitztext.exe `
-            --title "InstantDictate ${{ github.ref_name }}" `
+          gh release create "$env:REF_NAME" release-assets\InstantDictate.exe release-assets\SHA256SUMS.txt `
+            --title "InstantDictate $env:REF_NAME" `
             --generate-notes

@@ -305,13 +305,19 @@ mod win {
         is_float: bool,
     }
 
-    unsafe fn parse_fmt(wf: *const WAVEFORMATEX) -> Option<StreamFmt> {
+    unsafe fn parse_fmt(wf: *const WAVEFORMATEX, buf_len: usize) -> Option<StreamFmt> {
+        if buf_len < std::mem::size_of::<WAVEFORMATEX>() {
+            return None;
+        }
         let f = &*wf;
         let (is_float, valid_bits) = if f.wFormatTag == 3 {
             (true, f.wBitsPerSample)
         } else if f.wFormatTag == 1 {
             (false, f.wBitsPerSample)
-        } else if f.wFormatTag == 0xFFFE && f.cbSize >= 22 {
+        } else if f.wFormatTag == 0xFFFE
+            && f.cbSize >= 22
+            && buf_len >= std::mem::size_of::<WAVEFORMATEXTENSIBLE>()
+        {
             let ext = &*(wf as *const WAVEFORMATEXTENSIBLE);
             let sub = ext.SubFormat;
             if sub == KSDATAFORMAT_SUBTYPE_IEEE_FLOAT {
@@ -333,8 +339,8 @@ mod win {
     /// Tries WASAPI Exclusive Mode so ONLY InstantDictate receives microphone audio while
     /// all other apps (Discord, Teams, Chrome, etc.) receive silence during recording.
     unsafe fn init_exclusive(dev: &IMMDevice) -> Result<(IAudioClient, StreamFmt)> {
-        let try_fmt = |wf: *const WAVEFORMATEX| -> Result<(IAudioClient, StreamFmt)> {
-            let parsed = parse_fmt(wf).ok_or_else(|| windows::core::Error::from(E_FAIL))?;
+        let try_fmt = |wf: *const WAVEFORMATEX, buf_len: usize| -> Result<(IAudioClient, StreamFmt)> {
+            let parsed = parse_fmt(wf, buf_len).ok_or_else(|| windows::core::Error::from(E_FAIL))?;
             let client: IAudioClient = dev.Activate(CLSCTX_ALL, None)?;
             let (mut period, mut _min) = (0i64, 0i64);
             client.GetDevicePeriod(Some(&mut period), Some(&mut _min))?;
@@ -377,7 +383,7 @@ mod win {
                     && !raw.p_data.is_null()
                     && raw.cb_size as usize >= std::mem::size_of::<WAVEFORMATEX>()
                 {
-                    if let Ok(ok) = try_fmt(raw.p_data as *const WAVEFORMATEX) {
+                    if let Ok(ok) = try_fmt(raw.p_data as *const WAVEFORMATEX, raw.cb_size as usize) {
                         return Ok(ok);
                     }
                 }
@@ -387,7 +393,8 @@ mod win {
         // 1. Try mix format next (hardware native rate/channels).
         if let Ok(probe) = dev.Activate::<IAudioClient>(CLSCTX_ALL, None) {
             if let Ok(mix) = probe.GetMixFormat() {
-                let res = try_fmt(mix);
+                let mix_len = std::mem::size_of::<WAVEFORMATEX>() + (*mix).cbSize as usize;
+                let res = try_fmt(mix, mix_len);
                 let rate = (*mix).nSamplesPerSec;
                 let ch = (*mix).nChannels;
                 CoTaskMemFree(Some(mix as *const _));
@@ -405,7 +412,7 @@ mod win {
                         wBitsPerSample: 16,
                         cbSize: 0,
                     };
-                    if let Ok(ok) = try_fmt(&pcm16) {
+                    if let Ok(ok) = try_fmt(&pcm16, std::mem::size_of::<WAVEFORMATEX>()) {
                         return Ok(ok);
                     }
                 }
@@ -423,7 +430,7 @@ mod win {
                 wBitsPerSample: 16,
                 cbSize: 0,
             };
-            if let Ok(ok) = try_fmt(&pcm16) {
+            if let Ok(ok) = try_fmt(&pcm16, std::mem::size_of::<WAVEFORMATEX>()) {
                 return Ok(ok);
             }
         }
@@ -556,7 +563,7 @@ mod win {
             capture.GetBuffer(&mut data, &mut frames, &mut flags, None, None)?;
             let n = frames as usize;
             scratch.clear();
-            if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 {
+            if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || n == 0 || data.is_null() {
                 scratch.resize(n, 0.0);
             } else {
                 let ch = fmt.channels;

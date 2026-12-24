@@ -1,4 +1,4 @@
-//! Notification-area icon with "Einstellungen" and "Beenden".
+//! Notification-area icon with "Settings" and "Quit".
 
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::*;
@@ -54,9 +54,9 @@ pub fn on_message(hwnd: HWND, l: LPARAM) -> Option<Choice> {
         WM_LBUTTONUP => Some(Choice::Settings),
         WM_RBUTTONUP => unsafe {
             let menu = CreatePopupMenu().ok()?;
-            let _ = AppendMenuW(menu, MF_STRING, 1, w!("Einstellungen"));
+            let _ = AppendMenuW(menu, MF_STRING, 1, w!("Settings"));
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
-            let _ = AppendMenuW(menu, MF_STRING, 2, w!("Beenden"));
+            let _ = AppendMenuW(menu, MF_STRING, 2, w!("Quit"));
             let mut p = POINT::default();
             let _ = GetCursorPos(&mut p);
             // Without foreground the menu would not close on an outside click.

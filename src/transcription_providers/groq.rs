@@ -115,10 +115,17 @@ impl TranscriptionProvider for Groq {
         let body = multipart(&self.model, &self.language, trim_silence(pcm));
         let candidates = ordered_keys(&self.keys);
         let mut last_err = TranscribeError::Failed;
+        if !is_safe_field(&self.model) || !is_safe_field(&self.language) {
+            return Err(TranscribeError::Failed);
+        }
 
         for key in &candidates {
             if cancel.is_cancelled() {
                 return Err(TranscribeError::Cancelled);
+            }
+            if !is_safe_key(key) {
+                last_err = TranscribeError::InvalidApiKey;
+                continue;
             }
             let headers = format!(
                 "Authorization: Bearer {key}\r\nContent-Type: multipart/form-data; boundary={BOUNDARY}\r\n"
@@ -162,7 +169,18 @@ pub fn verify_key(key: &str) -> Result<(), TranscribeError> {
     verify_at(&Endpoint::groq(), key)
 }
 
+fn is_safe_key(key: &str) -> bool {
+    !key.is_empty() && key.bytes().all(|b| b.is_ascii_graphic())
+}
+
+fn is_safe_field(val: &str) -> bool {
+    !val.is_empty() && val.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
 fn verify_at(ep: &Endpoint, key: &str) -> Result<(), TranscribeError> {
+    if !is_safe_key(key) {
+        return Err(TranscribeError::InvalidApiKey);
+    }
     let http = Http::open(ep).map_err(classify)?;
     let headers = format!("Authorization: Bearer {key}\r\n");
     let (status, _, _) = http.request("GET", "/openai/v1/models", &headers, &[]).map_err(classify)?;
@@ -316,6 +334,7 @@ impl Http {
             .ok()
             .map(|_| retry_num as u64);
             // Reading to the end returns the connection to the keep-alive pool.
+            const MAX_REPLY_BYTES: usize = 2 * 1024 * 1024;
             let mut reply = Vec::new();
             let mut chunk = [0u8; 8192];
             loop {
@@ -323,6 +342,9 @@ impl Http {
                 WinHttpReadData(req.0, chunk.as_mut_ptr() as *mut c_void, chunk.len() as u32, &mut n)?;
                 if n == 0 {
                     break;
+                }
+                if reply.len().saturating_add(n as usize) > MAX_REPLY_BYTES {
+                    return Err(Error::from(windows::Win32::Foundation::E_FAIL));
                 }
                 reply.extend_from_slice(&chunk[..n as usize]);
             }

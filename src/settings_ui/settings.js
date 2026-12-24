@@ -2,9 +2,9 @@ const $ = (s) => document.querySelector(s);
 const all = (s) => document.querySelectorAll(s);
 const send = (cmd, value) => window.ipc.postMessage(JSON.stringify({ cmd, value }));
 const LANGS = {
-  auto: "Automatisch", de: "Deutsch", en: "Englisch", fr: "Französisch", es: "Spanisch", it: "Italienisch",
-  pt: "Portugiesisch", nl: "Niederländisch", pl: "Polnisch", tr: "Türkisch", ru: "Russisch", uk: "Ukrainisch",
-  ar: "Arabisch", zh: "Chinesisch", ja: "Japanisch", ko: "Koreanisch",
+  auto: "Auto-detect", de: "German", en: "English", fr: "French", es: "Spanish", it: "Italian",
+  pt: "Portuguese", nl: "Dutch", pl: "Polish", tr: "Turkish", ru: "Russian", uk: "Ukrainian",
+  ar: "Arabic", zh: "Chinese", ja: "Japanese", ko: "Korean",
 };
 let s = {};
 let labels = [];
@@ -29,7 +29,7 @@ function applyTheme() {
 function render() {
   segment("engine", s.engine);
   segment("mode", s.mode);
-  segment("theme", s.theme || "light");
+  segment("theme", s.theme || "system");
   segment("position", s.position || "bottom");
   applyTheme();
   $("#card-groq").hidden = s.engine !== "groq";
@@ -65,7 +65,7 @@ function renderKeys(list) {
   const note = $("#key-note");
   box.hidden = !list.length;
   note.hidden = list.length < 1;
-  $("#api-key").placeholder = list.length ? "Weiteren Key (gsk_…)" : "gsk_… einfügen";
+  $("#api-key").placeholder = list.length ? "Add another key (gsk_…)" : "Paste gsk_…";
   box.replaceChildren(
     ...list.map((masked, i) => {
       const chip = document.createElement("span");
@@ -78,7 +78,8 @@ function renderKeys(list) {
       const del = document.createElement("button");
       del.type = "button";
       del.className = "key-del";
-      del.title = "Schlüssel entfernen";
+      del.title = "Remove key";
+      del.setAttribute("aria-label", `Remove key #${i + 1}`);
       del.textContent = "×";
       del.onclick = () => send("remove_key", i);
       chip.append(idx, code, del);
@@ -91,7 +92,7 @@ function saveKey() {
   const v = $("#api-key").value.trim();
   if (!v) return;
   $("#api-key").value = "";
-  status("Wird geprüft …", "busy");
+  status("Checking…", "busy");
   send("key", v);
 }
 
@@ -106,11 +107,11 @@ for (const [id, field] of [["mute-output", "mute_output"], ["auto-mute-mic", "au
 $("#check-update").onclick = () => {
   const st = $("#update-status");
   if (updateReady) {
-    st.textContent = "Wird geladen …";
+    st.textContent = "Downloading…";
     st.className = "status-connected busy";
     send("install_update");
   } else {
-    st.textContent = "Suche …";
+    st.textContent = "Checking…";
     st.className = "status-connected busy";
     send("check_update");
   }
@@ -124,10 +125,10 @@ $("#api-key").addEventListener("keydown", (e) => {
     send("paste");
   }
 });
-$("#test").onclick = () => { status("Wird geprüft …", "busy"); send("test"); };
+$("#test").onclick = () => { status("Checking…", "busy"); send("test"); };
 $("#pick-model").onclick = () => send("pick_model");
 $("#preview").onclick = () => send("preview", s.preset);
-$("#change-hotkey").onclick = () => { keycaps(["Tasten drücken …"], true); send("capture"); };
+$("#change-hotkey").onclick = () => { keycaps(["Press keys…"], true); send("capture"); };
 $("#autostart").onchange = (e) => send("autostart", e.target.checked);
 document.oncontextmenu = (e) => e.target.tagName !== "INPUT" && e.preventDefault();
 document.addEventListener("keydown", (e) => {
@@ -142,11 +143,11 @@ window.receive = (m) => {
     s = m.settings;
     labels = m.hotkey;
     systemDark = !!m.system_dark;
-    $("#mic").add(new Option("Systemstandard", ""));
+    $("#mic").add(new Option("System default", ""));
     for (const [id, name] of m.microphones) $("#mic").add(new Option(name, id));
     // A saved but unplugged microphone stays selected; recording falls back to the default.
     if (s.microphone && !m.microphones.some(([id]) => id === s.microphone))
-      $("#mic").add(new Option("Nicht verbunden", s.microphone));
+      $("#mic").add(new Option("Disconnected", s.microphone));
     if (!LANGS[s.language]) $("#language").add(new Option(s.language, s.language));
     $("#autostart").checked = m.autostart;
     $("#local-model").value = m.model;
@@ -159,7 +160,7 @@ window.receive = (m) => {
     const st = $("#update-status");
     st.textContent = m.text || "";
     st.className = `status-connected ${m.error ? "error" : ""}`;
-    $("#check-update").textContent = updateReady ? `Auf v${m.version} aktualisieren` : "Updates prüfen";
+    $("#check-update").textContent = updateReady ? `Update to v${m.version}` : "Check for updates";
   } else if (m.kind === "status") {
     status(m.text, m.ok ? "" : "error");
     renderKeys(m.keys || []);
