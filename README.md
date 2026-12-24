@@ -10,7 +10,38 @@
   <img src="https://img.shields.io/badge/idle%20RAM-~20%20MB-brightgreen.svg" alt="Idle RAM: ~20 MB">
 </p>
 
+<p align="center">
+  <img src="docs/images/hero-overlay.webp" alt="InstantDictate floating frosted-white dictation overlay" width="100%">
+</p>
+
 Press a global hotkey, speak, release — **InstantDictate** transcribes your voice and pastes the text right into your active field. Built in native Rust with Direct2D/DirectComposition overlays, optional on-demand local `whisper.cpp` (zero RAM when idle), and fast Groq cloud transcription.
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/images/showcase-recording.webp" alt="Light and dark recording overlays with 6 spring animation presets" width="100%">
+    </td>
+    <td width="50%">
+      <img src="docs/images/showcase-states.webp" alt="Transcribing and Inserted overlay states" width="100%">
+    </td>
+  </tr>
+  <tr>
+    <td><strong>6 Spring-Physics Overlays</strong> — Smooth 60+ FPS Direct2D waveforms in Light &amp; Dark mode without ever stealing window focus.</td>
+    <td><strong>Fluid State Morphing</strong> — Seamless transitions from live waveform to <em>Transcribing</em> and <em>Inserted</em>, with automatic clipboard fallback.</td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/images/showcase-settings.webp" alt="InstantDictate Settings window" width="100%">
+    </td>
+    <td width="50%">
+      <img src="docs/images/showcase-architecture.webp" alt="Local-first privacy dictation pipeline" width="100%">
+    </td>
+  </tr>
+  <tr>
+    <td><strong>Minimalist Settings Window</strong> — Runs in an isolated process that unloads WebView2 completely when closed for ~20 MB idle RAM.</td>
+    <td><strong>Local-First &amp; Hardened</strong> — WASAPI exclusive mic isolation, zero disk audio, password-field protection, and SHA-256 verified updates.</td>
+  </tr>
+</table>
 
 ## Features
 
