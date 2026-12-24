@@ -416,7 +416,7 @@ fn show() -> Result<(), Box<dyn std::error::Error>> {
         .with_clipboard(true)
         .with_devtools(false)
         .with_navigation_handler(|uri| uri == "about:blank" || uri.starts_with("data:"))
-        .with_new_window_req_handler(|_| false)
+        .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
         .with_ipc_handler(move |r| {
             let _ = ipc.send_event(Msg::Ipc(r.into_body()));
         })

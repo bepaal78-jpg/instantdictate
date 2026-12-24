@@ -389,7 +389,7 @@ impl Clipboard {
     /// Copies every memory-backed format (text, HTML, RTF, images, file lists).
     fn backup(&self) -> Backup {
         let mut out = vec![];
-        let mut total = 0;
+        let mut total = 0usize;
         unsafe {
             let mut format = 0;
             loop {

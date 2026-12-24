@@ -319,12 +319,11 @@ fn https_get(host: &str, path: &str, extra_headers: &str, max_bytes: usize) -> W
             std::ptr::null(),
             WINHTTP_FLAG_SECURE,
         ))?;
-        let policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+        let policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP.to_ne_bytes();
         let _ = WinHttpSetOption(
             Some(req.0),
             WINHTTP_OPTION_REDIRECT_POLICY,
-            Some(&policy as *const u32 as *const c_void),
-            std::mem::size_of::<u32>() as u32,
+            Some(&policy),
         );
         let wide: Vec<u16> = extra_headers.encode_utf16().collect();
         WinHttpSendRequest(
