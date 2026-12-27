@@ -1,5 +1,6 @@
 //! `TranscriptionProvider` hides where speech becomes text.
 
+mod fallback;
 mod groq;
 mod local_whisper;
 
@@ -76,6 +77,11 @@ pub trait TranscriptionProvider: Send {
 
     /// Consumes the finished recording (16 kHz mono) straight from memory.
     fn transcribe(&mut self, pcm: &[f32], cancel: &CancelToken) -> Result<String, TranscribeError>;
+
+    /// Something the user should know about the last transcript.
+    fn warning(&self) -> Option<&'static str> {
+        None
+    }
 }
 
 /// Builds the configured provider, or reports what is missing before recording starts.
@@ -86,7 +92,15 @@ pub fn create(s: &Settings) -> Result<Box<dyn TranscriptionProvider>, Transcribe
             if keys.is_empty() {
                 return Err(TranscribeError::NoApiKey);
             }
-            Ok(Box::new(Groq::new(keys, s.groq_model.clone(), s.language.clone())))
+            let cloud = Groq::new(keys.clone(), s.groq_model.clone(), s.language.clone());
+            Ok(match s.model_path() {
+                Some(model) => {
+                    let local = LocalWhisper::new(model, s.language.clone());
+                    let limited = move || groq::rate_limited(&keys);
+                    Box::new(fallback::Fallback::new(Box::new(cloud), Box::new(local), Box::new(limited)))
+                }
+                None => Box::new(cloud),
+            })
         }
         Engine::Local => {
             let model = s.model_path().ok_or(TranscribeError::NoModel)?;

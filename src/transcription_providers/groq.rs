@@ -13,14 +13,16 @@ const BOUNDARY: &str = "----InstantDictateFormBoundary7d91c2";
 const RATE_LIMIT_COOLDOWN: Duration = Duration::from_secs(300);
 const INVALID_KEY_COOLDOWN: Duration = Duration::from_secs(600);
 
-fn cooldowns() -> &'static Mutex<HashMap<String, Instant>> {
-    static MAP: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
+type Cooldowns = HashMap<String, (Instant, TranscribeError)>;
+
+fn cooldowns() -> &'static Mutex<Cooldowns> {
+    static MAP: OnceLock<Mutex<Cooldowns>> = OnceLock::new();
     MAP.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn mark_cooldown(key: &str, d: Duration) {
+fn mark_cooldown(key: &str, d: Duration, why: TranscribeError) {
     if let Ok(mut map) = cooldowns().lock() {
-        map.insert(key.to_owned(), Instant::now() + d);
+        map.insert(key.to_owned(), (Instant::now() + d, why));
     }
 }
 
@@ -30,6 +32,20 @@ fn clear_cooldown(key: &str) {
     }
 }
 
+/// No key is usable right now and at least one of them because of its rate limit.
+pub(super) fn rate_limited(keys: &[String]) -> bool {
+    let now = Instant::now();
+    let Ok(map) = cooldowns().lock() else { return false };
+    let mut limited = false;
+    for k in keys {
+        match map.get(k) {
+            Some(&(until, why)) if until > now => limited |= why == TranscribeError::RateLimited,
+            _ => return false,
+        }
+    }
+    limited
+}
+
 /// Ready keys first (preserving user order), cooled-down keys last (earliest expiry first).
 fn ordered_keys(keys: &[String]) -> Vec<String> {
     let now = Instant::now();
@@ -37,7 +53,7 @@ fn ordered_keys(keys: &[String]) -> Vec<String> {
     let mut ready = Vec::with_capacity(keys.len());
     let mut cooling: Vec<(Instant, String)> = Vec::new();
     for k in keys {
-        match map.as_ref().and_then(|m| m.get(k).copied()) {
+        match map.as_ref().and_then(|m| m.get(k).map(|c| c.0)) {
             Some(until) if until > now => cooling.push((until, k.clone())),
             _ => ready.push(k.clone()),
         }
@@ -148,11 +164,12 @@ impl TranscriptionProvider for Groq {
                 }
                 Err(TranscribeError::RateLimited) => {
                     let wait = retry_after.map(Duration::from_secs).unwrap_or(RATE_LIMIT_COOLDOWN);
-                    mark_cooldown(key, wait.clamp(Duration::from_secs(30), Duration::from_secs(3600)));
+                    let wait = wait.clamp(Duration::from_secs(30), Duration::from_secs(3600));
+                    mark_cooldown(key, wait, TranscribeError::RateLimited);
                     last_err = TranscribeError::RateLimited;
                 }
                 Err(TranscribeError::InvalidApiKey) => {
-                    mark_cooldown(key, INVALID_KEY_COOLDOWN);
+                    mark_cooldown(key, INVALID_KEY_COOLDOWN, TranscribeError::InvalidApiKey);
                     last_err = TranscribeError::InvalidApiKey;
                 }
                 Err(e) => {

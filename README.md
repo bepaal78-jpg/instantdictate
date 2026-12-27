@@ -49,6 +49,7 @@ Press a global hotkey, speak, release — **InstantDictate** transcribes your vo
 - **Two transcription engines:**
   - **Groq API (cloud):** `whisper-large-v3-turbo` / `whisper-large-v3` streamed directly from RAM (no temp audio files). API keys are stored exclusively in Windows Credential Manager.
   - **Local (`whisper.cpp` on-demand):** Zero-RAM idle via pre-warmed sidecar process launched on recording start and terminated right after transcription. Audio never leaves your machine.
+  - **Rate-limit fallback:** if every Groq key is rate limited and a local model is installed, it takes over (with a warning) until the limit expires.
 - **WASAPI Exclusive Mode:** Optionally isolates the microphone during dictation so other apps (Discord, Teams, browsers) do not hear you while dictating.
 - **Smart input-field & password protection:** Detects active text fields via Win32 Caret + UI Automation, skips auto-pasting into password inputs, and falls back to clipboard-only on desktop/shell/elevated windows.
 - **6 spring-physics overlay animations:** `Dynamic Island Morph`, `Fluid Rise`, `Liquid Expansion`, `Sonic Bloom`, `Orbital Pulse`, and `Magnetic Snap` — all rendered at 60+ FPS with Direct2D (`WS_EX_NOACTIVATE`, never steals focus).

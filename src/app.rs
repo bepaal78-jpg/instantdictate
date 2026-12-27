@@ -35,11 +35,12 @@ enum Event {
     Hotkey(HotkeyEvent),
     Mic(u64, Notice),
     Text(u64, Outcome),
-    Injected(u64, InjectResult),
+    Injected(u64, InjectResult, Option<&'static str>),
 }
 
 enum Outcome {
-    Text(String),
+    /// Transcript and an optional warning about how it was produced.
+    Text(String, Option<&'static str>),
     Silence,
     Error(TranscribeError),
 }
@@ -130,7 +131,7 @@ fn run_session(
         let Ok(mut provider) = warm.join() else { return };
         match provider.transcribe(&pcm, &cancel) {
             Ok(t) if t.trim().is_empty() => Outcome::Silence,
-            Ok(t) => Outcome::Text(t.trim().to_string()),
+            Ok(t) => Outcome::Text(t.trim().to_string(), provider.warning()),
             Err(TranscribeError::Cancelled) => return,
             Err(e) => Outcome::Error(e),
         }
@@ -262,19 +263,25 @@ impl App {
                 }
                 match outcome {
                     // An older dictation still lands even if a new one is running.
-                    Outcome::Text(t) => {
+                    Outcome::Text(t, warning) => {
                         let m = self.mailbox.clone();
-                        self.injector.insert(t, move |r| m.post(Event::Injected(id, r)));
+                        self.injector.insert(t, move |r| m.post(Event::Injected(id, r, warning)));
                     }
                     Outcome::Silence if mine => self.overlay.error("No speech", self.preset(), self.dark(), self.pos()),
                     Outcome::Error(e) if mine => self.overlay.error(e.short(), self.preset(), self.dark(), self.pos()),
                     _ => {}
                 }
             }
-            Event::Injected(id, r) if id == self.last_id => match r {
-                InjectResult::Inserted => self.overlay.show(Phase::Inserted, self.preset(), self.dark(), self.pos()),
-                InjectResult::OnClipboard => {
+            Event::Injected(id, r, warning) if id == self.last_id => match (r, warning) {
+                (InjectResult::Inserted, None) => {
+                    self.overlay.show(Phase::Inserted, self.preset(), self.dark(), self.pos())
+                }
+                (InjectResult::Inserted, Some(w)) => self.overlay.error(w, self.preset(), self.dark(), self.pos()),
+                (InjectResult::OnClipboard, None) => {
                     self.overlay.error("Copied to clipboard", self.preset(), self.dark(), self.pos())
+                }
+                (InjectResult::OnClipboard, Some(_)) => {
+                    self.overlay.error("Rate limit \u{b7} copied to clipboard", self.preset(), self.dark(), self.pos())
                 }
             },
             Event::Injected(..) => {}

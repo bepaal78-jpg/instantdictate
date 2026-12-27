@@ -1,6 +1,6 @@
 [package]
 name = "instantdictate"
-version = "2.3.1"
+version = "2.3.2"
 edition = "2021"
 description = "Lightweight Windows voice-to-text desktop app (Rust, Direct2D, on-demand whisper.cpp, Groq)"
 license = "MIT"

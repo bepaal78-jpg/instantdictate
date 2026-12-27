@@ -3,6 +3,11 @@
 All notable changes to InstantDictate are documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning follows [SemVer](https://semver.org/).
 
+## [v2.3.2] - 2026-12-27
+
+### Added
+- When all Groq API keys are rate limited, the local model (if installed) transcribes instead, with a warning after each dictation; Groq is used again once the limit expires.
+
 ## [v2.3.1] - 2026-12-24
 
 ### Security
